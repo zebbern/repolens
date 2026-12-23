@@ -4,6 +4,7 @@ import type { CodeIndex } from "@/lib/code/code-index"
 import { flattenFiles } from "@/lib/code/code-index"
 import { fetchFileContent } from "@/lib/github/fetcher"
 import { fetchFileViaProxy } from "@/lib/github/client"
+import { getRepoRef } from "@/lib/github/linked-tree"
 import type { OpenTab } from "../types"
 
 /**
@@ -12,8 +13,8 @@ import type { OpenTab } from "../types"
  */
 function fetchMissingFile(repo: GitHubRepo, path: string): Promise<string> {
   return repo.isPrivate
-    ? fetchFileViaProxy(repo.owner, repo.name, repo.defaultBranch, path)
-    : fetchFileContent(repo.owner, repo.name, repo.defaultBranch, path)
+    ? fetchFileViaProxy(repo.owner, repo.name, getRepoRef(repo), path)
+    : fetchFileContent(repo.owner, repo.name, getRepoRef(repo), path)
 }
 
 interface UseDownloadsOptions {

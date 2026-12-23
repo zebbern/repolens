@@ -10,6 +10,7 @@ import { streamUnzipFiles, isFileIndexable, isProbablyBinaryContent, MAX_FILE_SI
 import { getContentStoreKey, publishCachedRepo, type CachedContent } from '@/lib/cache/repo-cache'
 import { requireCrossContextCacheCoordination, withCacheMutationLock } from '@/lib/cache/cache-mutation-lock'
 import { fetchWithConcurrency } from './fetch-utils'
+import { getRepoRef } from './linked-tree'
 import { LAZY_CONTENT_THRESHOLD_KB, getIdbThresholdKB } from '@/config/constants'
 import { toast } from 'sonner'
 import { isCoverageComplete, updateRepositoryCoverage } from '@/lib/repository'
@@ -57,6 +58,7 @@ export async function startIndexing(
   const principal = options.principal ?? getGitHubCredentialPrincipal()
 
   // Get all indexable files from tree metadata
+  const ref = getRepoRef(repoData)
   const indexableFiles = flattenFiles(fileTree).filter(f =>
     f.gitType !== 'commit' && isFileIndexable(f.name, f.size || 0),
   )
@@ -109,7 +111,7 @@ export async function startIndexing(
 
     const fetchQueue = new FetchQueue({
       fetchFn: (path) => fetchFileViaProxy(
-        repoData.owner, repoData.name, repoData.defaultBranch, path,
+        repoData.owner, repoData.name, ref, path,
         { signal },
       ),
       concurrency: CONCURRENCY_LIMIT,
@@ -173,7 +175,7 @@ export async function startIndexing(
       const response = await fetch('/api/github/zipball', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ owner: repoData.owner, repo: repoData.name, ref: repoData.defaultBranch }),
+        body: JSON.stringify({ owner: repoData.owner, repo: repoData.name, ref }),
         signal,
       })
 
@@ -241,7 +243,7 @@ export async function startIndexing(
           const content = await fetchFileViaProxy(
             repoData.owner,
             repoData.name,
-            repoData.defaultBranch,
+            ref,
             file.path,
             { signal },
           )

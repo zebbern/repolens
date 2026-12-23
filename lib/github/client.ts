@@ -1083,9 +1083,10 @@ export async function fetchFileCommitsViaProxy(
   owner: string,
   name: string,
   path: string,
-  opts?: { perPage?: number; page?: number; signal?: AbortSignal },
+  opts?: { sha?: string; perPage?: number; page?: number; signal?: AbortSignal },
 ): Promise<GitHubCommit[]> {
   const params = new URLSearchParams({ owner, name, path })
+  if (opts?.sha) params.set('sha', opts.sha)
   params.set('per_page', String(opts?.perPage ?? GITHUB_LIST_PAGE_SIZE))
   if (opts?.page !== undefined) params.set('page', String(opts.page))
 

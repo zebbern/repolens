@@ -49,6 +49,7 @@ const mockExportToJson = vi.fn<(...args: unknown[]) => string>(() => '{}')
 const mockExportToMarkdown = vi.fn<(...args: unknown[]) => string>(() => '# Report')
 const mockExportSummaryClipboard = vi.fn<(...args: unknown[]) => string>(() => 'Summary text')
 const mockBuildShareableUrl = vi.fn<(...args: unknown[]) => string>(() => 'https://example.com/share')
+const mockParseShareableUrl = vi.fn<() => { repoUrl: string } | null>(() => null)
 
 vi.mock('@/lib/export', () => ({
   downloadFile: (...args: unknown[]) => mockDownloadFile(...(args as Parameters<typeof mockDownloadFile>)),
@@ -56,7 +57,8 @@ vi.mock('@/lib/export', () => ({
   exportToJson: (...args: unknown[]) => mockExportToJson(...(args as Parameters<typeof mockExportToJson>)),
   exportToMarkdown: (...args: unknown[]) => mockExportToMarkdown(...(args as Parameters<typeof mockExportToMarkdown>)),
   exportSummaryClipboard: (...args: unknown[]) => mockExportSummaryClipboard(...(args as Parameters<typeof mockExportSummaryClipboard>)),
-  buildShareableUrl: (...args: unknown[]) => mockBuildShareableUrl(...(args as Parameters<typeof mockBuildShareableUrl>)),
+  buildShareableUrl: (...args: unknown[]) => mockBuildShareableUrl(...args),
+  parseShareableUrl: () => mockParseShareableUrl(),
   buildRemediationBundle: vi.fn(() => '# AI remediation prompt'),
 }))
 
@@ -141,14 +143,26 @@ describe('ExportMenu', () => {
     expect(mockCopyToClipboard).toHaveBeenCalledWith('Summary text')
   })
 
-  it('calls buildShareableUrl and copyToClipboard when Copy Shareable Link is clicked', async () => {
+  it('copies the current address, which names the open branch, file or pull request', async () => {
+    window.history.replaceState(null, '', '/owner/repo/blob/dev/src/app.ts')
+    mockParseShareableUrl.mockReturnValueOnce({ repoUrl: 'https://github.com/owner/repo/blob/dev/src/app.ts' })
     const user = userEvent.setup()
-    render(<ExportMenu activeTab="repo" />)
+    render(<ExportMenu />)
 
     await user.click(screen.getByTitle('Export & Share'))
     await user.click(screen.getByText('Copy Shareable Link'))
 
-    expect(mockBuildShareableUrl).toHaveBeenCalled()
+    expect(mockCopyToClipboard).toHaveBeenCalledWith(`${window.location.origin}/owner/repo/blob/dev/src/app.ts`)
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('builds a repository link on a page whose address does not name one', async () => {
+    const user = userEvent.setup()
+    render(<ExportMenu />)
+
+    await user.click(screen.getByTitle('Export & Share'))
+    await user.click(screen.getByText('Copy Shareable Link'))
+
     expect(mockCopyToClipboard).toHaveBeenCalledWith('https://example.com/share')
   })
 })

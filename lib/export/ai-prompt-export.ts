@@ -7,6 +7,7 @@
 
 import type { CodeIssue, ScanResults, CveResult } from '@/lib/code/issue-scanner'
 import type { GitHubRepo } from '@/types/repository'
+import { getRepoRef } from '@/lib/github/linked-tree'
 // Import the redactor directly from its source module (types-only deps) to avoid
 // pulling the heavy scanner barrel into the broadly-used export bundle.
 import { scrubSecrets } from '@/lib/code/scanner/ai-validator'
@@ -92,9 +93,9 @@ function fenceLang(file: string): string {
   return map[ext] ?? ''
 }
 
-function repoRef(repo: GitHubRepo | null): string {
+function formatRepoRef(repo: GitHubRepo | null): string {
   if (!repo) return ''
-  return `${repo.url} @ \`${repo.defaultBranch}\``
+  return `${repo.url} @ \`${getRepoRef(repo)}\``
 }
 
 /**
@@ -180,13 +181,13 @@ export function buildFixPrompt(issue: CodeIssue, repo: GitHubRepo | null): strin
     ...ACCEPTANCE_CRITERIA,
   ]
 
-  const ref = repoRef(repo)
+  const ref = formatRepoRef(repo)
   if (ref) {
     out.push(
       '',
       '## Repository',
       ref,
-      '(default branch — confirm you are on the branch/commit you intend to fix)',
+      `(${repo?.ref ? '' : 'default branch — '}confirm you are on the branch/commit you intend to fix)`,
     )
   }
 
@@ -207,9 +208,9 @@ export function buildRemediationBundle(
   const maxIssues = options.maxIssues ?? DEFAULT_MAX_ISSUES
   const out: string[] = ['# Security remediation plan', '']
 
-  const ref = repoRef(repo)
+  const ref = formatRepoRef(repo)
   if (ref) {
-    out.push(`Repository: ${ref} (default branch — confirm the branch/commit before editing)`, '')
+    out.push(`Repository: ${ref} (${repo?.ref ? '' : 'default branch — '}confirm the branch/commit before editing)`, '')
   }
 
   out.push(

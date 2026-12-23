@@ -50,6 +50,7 @@ import { startIndexing } from '@/lib/github/indexing-pipeline'
 import { analyzeCodebase, resetAnalysisMemo, type FullAnalysis } from '@/lib/code/import-parser'
 import { RepositoryProvider, useRepository } from '../repository-provider'
 import { PRIVATE_REPOSITORY_ACCESS_REVOKED_EVENT } from '@/lib/auth/credential-events'
+import { toast } from 'sonner'
 
 interface Deferred<T> {
   promise: Promise<T>
@@ -186,6 +187,71 @@ describe('RepositoryProvider connection isolation', () => {
     expect(vi.mocked(fetchTreeViaProxy).mock.calls[0][3]?.signal).toBe(signalB)
     expect(vi.mocked(withHydratedCachedRepo).mock.calls[0][3]?.signal).toBe(signalB)
     expect(vi.mocked(startIndexing).mock.calls[0][3]).toBe(signalB)
+  })
+
+  describe('GitHub links', () => {
+    const missingTree: ResolvedRepoTree = {
+      status: 'partial', requestCount: 1, sha: 'x', truncated: true, tree: [], reasons: ['fetch-failed'],
+      failureDetails: [{ path: '.', reason: 'fetch-failed', message: 'Repository tree not found.' }],
+      failedSubtrees: ['.'],
+    }
+
+    async function connect(url: string, refs: string[]) {
+      vi.mocked(fetchRepoViaProxy).mockResolvedValue(repo('a'))
+      vi.mocked(fetchTreeViaProxy).mockImplementation(async (_owner, _name, ref) => (
+        refs.includes(ref!) ? tree('a') : missingTree
+      ))
+      const { result } = renderHook(() => useRepository(), { wrapper })
+      await act(async () => { await result.current.connectRepository(url) })
+      return result
+    }
+
+    it('loads a linked branch and its file everywhere the default branch was used', async () => {
+      const result = await connect('https://github.com/acme/a/blob/feat/x/a.ts#L3', ['main', 'feat/x'])
+
+      expect(result.current.repo).toMatchObject({ defaultBranch: 'main', ref: 'feat/x' })
+      expect(result.current.linkedPath).toEqual({ path: 'a.ts', line: 3 })
+      expect(vi.mocked(startIndexing).mock.calls[0][0]).toMatchObject({ ref: 'feat/x' })
+      expect(toast.warning).not.toHaveBeenCalled()
+
+      vi.mocked(fetchFileViaProxy).mockResolvedValue('content')
+      await act(async () => { await result.current.loadFileContent('a.ts') })
+      expect(vi.mocked(fetchFileViaProxy).mock.calls[0].slice(0, 4)).toEqual(['acme', 'a', 'feat/x', 'a.ts'])
+    })
+
+    it('does not show the repository on its default branch while a linked branch loads', async () => {
+      const pendingTree = deferred<CompleteRepoTree>()
+      vi.mocked(fetchRepoViaProxy).mockResolvedValue(repo('a'))
+      vi.mocked(fetchTreeViaProxy).mockReturnValue(pendingTree.promise)
+      const { result } = renderHook(() => useRepository(), { wrapper })
+      let connection!: Promise<boolean>
+      await act(async () => {
+        connection = result.current.connectRepository('https://github.com/acme/a/tree/dev')
+        await flush()
+      })
+      expect(result.current.repo).toBeNull()
+
+      await act(async () => {
+        pendingTree.resolve(tree('a'))
+        await connection
+      })
+      expect(result.current.repo?.ref).toBe('dev')
+    })
+
+    it('opens the default branch with a warning when the linked branch is gone', async () => {
+      const result = await connect('https://github.com/acme/a/blob/gone/a.ts', ['main'])
+
+      expect(result.current.repo?.ref).toBeUndefined()
+      expect(result.current.linkedPath).toBeNull()
+      expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Showing main instead'))
+    })
+
+    it('warns when the linked file is not in the tree', async () => {
+      const result = await connect('https://github.com/acme/a/blob/main/missing.ts', ['main'])
+
+      expect(result.current.linkedPath).toBeNull()
+      expect(toast.warning).toHaveBeenCalledWith('missing.ts was not found in main.')
+    })
   })
 
   it('aborts the active connection when the provider unmounts', async () => {

@@ -31,16 +31,12 @@ import {
   exportToJson,
   exportToMarkdown,
   exportSummaryClipboard,
-  buildShareableUrl,
   buildRemediationBundle,
+  buildShareableUrl,
+  parseShareableUrl,
 } from '@/lib/export'
 
-interface ExportMenuProps {
-  /** Currently active tab id for shareable URL state */
-  activeTab?: string
-}
-
-export function ExportMenu({ activeTab }: ExportMenuProps) {
+export function ExportMenu() {
   const { repo, codeIndex, codebaseAnalysis } = useRepositoryData()
   const { getTabCache } = useRepositoryActions()
   const [isExporting, setIsExporting] = useState(false)
@@ -168,10 +164,11 @@ export function ExportMenu({ activeTab }: ExportMenuProps) {
   const handleShareUrl = useCallback(async () => {
     if (!repo) return
     try {
-      const url = buildShareableUrl({
-        repoUrl: repo.url,
-        view: (activeTab as 'repo' | 'issues' | 'docs' | 'diagram' | 'code') ?? undefined,
-      })
+      // PreviewPanel keeps the address in step with the open tab, branch, file and pull request.
+      // Other pages (Compare) do not name the repository.
+      const url = parseShareableUrl()
+        ? window.location.href
+        : buildShareableUrl({ repoUrl: repo.url, ref: repo.ref })
       const ok = await copyToClipboard(url)
       if (ok) {
         toast.success('Shareable link copied to clipboard')
@@ -182,7 +179,7 @@ export function ExportMenu({ activeTab }: ExportMenuProps) {
       console.error('Share URL failed:', err)
       toast.error('Failed to generate shareable link')
     }
-  }, [repo, activeTab])
+  }, [repo])
 
   return (
     <DropdownMenu>

@@ -34,7 +34,14 @@ export interface ToolExecutorOptions {
   /** Validated repository name for tour generation. */
   repoName?: string
   /** Repository info for GitHub fetch fallback when files are missing from the index. */
-  repoInfo?: { owner: string; name: string; defaultBranch: string; token?: string }
+  repoInfo?: {
+    owner: string
+    name: string
+    defaultBranch: string
+    /** Loaded branch, tag or commit when it is not the default branch. */
+    ref?: string
+    token?: string
+  }
   /** Callback to fetch content for files not in the in-memory index (lazy repos). */
   fetchFileContent?: (paths: string[]) => Promise<Map<string, string>>
 }

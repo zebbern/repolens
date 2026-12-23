@@ -1,6 +1,6 @@
 "use client"
 
-import { Star, GitFork, X } from "lucide-react"
+import { Star, GitBranch, GitFork, X } from "lucide-react"
 import { Github } from "@/components/icons/github"
 import { Button } from "@/components/ui/button"
 import type { GitHubRepo } from "@/types/repository"
@@ -27,6 +27,12 @@ export function PreviewRepoHeader({ repo, onDisconnect }: PreviewRepoHeaderProps
             {repo.fullName}
           </a>
           <div className="flex min-w-0 items-center gap-3 text-xs text-text-muted">
+            {repo.ref && (
+              <span className="flex min-w-0 items-center gap-1" title={`Showing ${repo.ref}`}>
+                <GitBranch className="h-3 w-3 shrink-0" />
+                <span className="truncate">{repo.ref}</span>
+              </span>
+            )}
             {repo.language && <span>{repo.language}</span>}
             <span className="flex items-center gap-1">
               <Star className="h-3 w-3" />

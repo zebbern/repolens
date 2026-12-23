@@ -151,6 +151,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
             owner: currentRepo.owner,
             name: currentRepo.name,
             defaultBranch: currentRepo.defaultBranch,
+            ref: currentRepo.ref,
             token: githubTokenRef.current ?? undefined,
           },
         } : {}),

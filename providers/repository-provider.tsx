@@ -5,6 +5,7 @@ import type { GitHubRepo, FileNode, ParsedFile, RepositoryCoverage } from "@/typ
 import type { PinnedFile, PinnedContentsResult } from "@/types/types"
 import { PINNED_CONTEXT_CONFIG } from "@/config/constants"
 import { parseGitHubUrl } from "@/lib/github/parser"
+import { fetchLinkedTree, getRepoRef, hasLinkedRef } from "@/lib/github/linked-tree"
 import { buildFileTree } from "@/lib/github/fetcher"
 import { fetchRepoViaProxy, fetchTreeViaProxy, fetchFileViaProxy } from "@/lib/github/client"
 import type { CodeIndex } from "@/lib/code/code-index"
@@ -51,6 +52,12 @@ function makeContentResident(index: CodeIndex): CodeIndex {
   }
 }
 
+/** The file or folder a GitHub link points to, checked against the loaded tree. */
+export interface LinkedPath {
+  readonly path: string
+  readonly line?: number
+}
+
 // Data context — rarely changes after repo load/indexing
 export interface RepositoryDataContextType {
   repo: GitHubRepo | null
@@ -62,6 +69,7 @@ export interface RepositoryDataContextType {
   isCacheHit: boolean
   repositorySession: RepositorySession | null
   coverage: RepositoryCoverage | null
+  linkedPath: LinkedPath | null
 }
 
 // Actions context — stable callbacks (never change identity)
@@ -157,6 +165,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
   const [codebaseAnalysis, setCodebaseAnalysis] = useState<FullAnalysis | null>(null)
   const [failedFiles, setFailedFiles] = useState<Array<{ path: string; error: string }>>([])
   const [coverage, setCoverage] = useState<RepositoryCoverage | null>(null)
+  const [linkedPath, setLinkedPath] = useState<LinkedPath | null>(null)
   const [isCacheHit, setIsCacheHit] = useState(false)
   const [loadingStage, setLoadingStage] = useState<LoadingStage>('idle')
   const [pinnedFiles, setPinnedFiles] = useState<Map<string, PinnedFile>>(new Map())
@@ -186,6 +195,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
     codeIndexRef.current = emptyIndex
     setRepo(null)
     setFiles([])
+    setLinkedPath(null)
     setParsedFiles(new Map())
     setIsLoading(next.isLoading)
     setError(null)
@@ -333,16 +343,29 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
       const repoData = await fetchRepoViaProxy(owner, repoName, { signal: controller.signal })
       if (!isCurrentConnection(epoch, controller)) return false
       repositoryPrivacyRef.current = repoData.isPrivate
-      setRepo(repoData)
+      // A linked ref is known only once its tree loads; until then no view may load the default branch.
+      if (!hasLinkedRef(parsed, repoData.defaultBranch)) setRepo(repoData)
 
       // Fetch file tree
       setLoadingStage('tree')
-      const tree = await fetchTreeViaProxy(owner, repoName, repoData.defaultBranch, { signal: controller.signal })
+      const linked = await fetchLinkedTree(parsed, repoData.defaultBranch, ref => (
+        fetchTreeViaProxy(owner, repoName, ref, { signal: controller.signal })
+      ))
       if (!isCurrentConnection(epoch, controller)) return false
+      const { tree } = linked
+      const loadedRepo = linked.ref ? { ...repoData, ref: linked.ref } : repoData
+      setRepo(loadedRepo)
       const initialCoverage = createRepositoryCoverage(tree, repoData.size)
       setCoverage(initialCoverage)
       const fileTree = buildFileTree(tree)
       setFiles(fileTree)
+      if (linked.isRefMissing) {
+        toast.warning(`The linked branch, tag or commit was not found. Showing ${repoData.defaultBranch} instead.`)
+      } else if (linked.path && findFileNode(fileTree, linked.path)) {
+        setLinkedPath({ path: linked.path, line: parsed.line })
+      } else if (linked.path) {
+        toast.warning(`${linked.path} was not found in ${getRepoRef(loadedRepo)}.`)
+      }
       setLoadingStage('tree-ready')
 
       setIsLoading(false)
@@ -378,7 +401,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
       }
       
       // Start indexing immediately in background
-      void startIndexing(repoData, fileTree, tree.sha, epoch, controller, initialCoverage, { token: githubToken ?? undefined })
+      void startIndexing(loadedRepo, fileTree, tree.sha, epoch, controller, initialCoverage, { token: githubToken ?? undefined })
         .catch(err => {
           if (!isCurrentConnection(epoch, controller)) return
           const message = err instanceof Error ? err.message : 'Failed to index repository'
@@ -478,7 +501,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
       const content = await fetchFileViaProxy(
         repo.owner,
         repo.name,
-        repo.defaultBranch,
+        getRepoRef(repo),
         path,
         { signal: controller.signal },
       )
@@ -797,8 +820,8 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
   }, [codeIndex, indexingProgress.isComplete, isCurrentConnection])
 
   const dataValue = useMemo<RepositoryDataContextType>(() => ({
-    repo, files, parsedFiles, codeIndex, codebaseAnalysis, failedFiles, isCacheHit, repositorySession, coverage,
-  }), [repo, files, parsedFiles, codeIndex, codebaseAnalysis, failedFiles, isCacheHit, repositorySession, coverage])
+    repo, files, parsedFiles, codeIndex, codebaseAnalysis, failedFiles, isCacheHit, repositorySession, coverage, linkedPath,
+  }), [repo, files, parsedFiles, codeIndex, codebaseAnalysis, failedFiles, isCacheHit, repositorySession, coverage, linkedPath])
 
   const actionsValue = useMemo<RepositoryActionsContextType>(() => ({
     connectRepository, disconnectRepository, loadFileContent, getFileByPath,

@@ -3,12 +3,13 @@ import type { FileNode } from "@/types/repository"
 import type { CodeIndex } from "@/lib/code/code-index"
 import { flattenFiles } from "@/lib/code/code-index"
 import { fetchFileViaProxy } from "@/lib/github/client"
+import { getRepoRef } from "@/lib/github/linked-tree"
 import type { ContentAvailability } from "@/lib/repository"
 import type { OpenTab } from "../types"
 import type { RepositorySession } from '@/providers/repository-provider'
 
 interface UseFileOperationsOptions {
-  repo: { owner: string; name: string; defaultBranch: string } | null
+  repo: { owner: string; name: string; defaultBranch: string; ref?: string } | null
   files: FileNode[]
   codeIndex: CodeIndex
   modifiedContents: Map<string, string>
@@ -110,7 +111,7 @@ export function useFileOperations({
             ))
           }
         } else {
-          const content = await fetchFileViaProxy(repo.owner, repo.name, repo.defaultBranch, file.path)
+          const content = await fetchFileViaProxy(repo.owner, repo.name, getRepoRef(repo), file.path)
           if (!isRepositorySessionCurrent(session)) return
           setOpenTabs(prev => prev.map(t =>
             t.path === file.path ? { ...t, content, originalContent: content, isLoading: false } : t

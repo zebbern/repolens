@@ -8,6 +8,7 @@ import {
   fetchCommitDetailViaProxy,
   fetchFileViaProxy,
 } from '@/lib/github/client'
+import { getRepoRef } from '@/lib/github/linked-tree'
 import { coverageNotice } from '@/lib/repository'
 import type { RepositoryCoverage } from '@/types/repository'
 import { serializeToolResult } from './agent/prompt-context'
@@ -101,7 +102,7 @@ export async function handleToolCall(
       })
       return
     }
-    const { owner, name, defaultBranch } = repoInfo
+    const { owner, name } = repoInfo
     try {
       let output: Record<string, unknown>
       const mode = input.mode as string
@@ -109,9 +110,9 @@ export async function handleToolCall(
       if (mode === 'commits') {
         const maxResults = (input.maxResults as number | undefined) ?? 20
         const path = input.path as string | undefined
-        const sha = input.sha as string | undefined
+        const sha = (input.sha as string | undefined) ?? repoInfo.ref
         const commits = path
-          ? await fetchFileCommitsViaProxy(owner, name, path, { perPage: maxResults })
+          ? await fetchFileCommitsViaProxy(owner, name, path, { sha, perPage: maxResults })
           : await fetchCommitsViaProxy(owner, name, { sha, perPage: maxResults })
         output = {
           commits: commits.map(c => ({
@@ -124,7 +125,7 @@ export async function handleToolCall(
         }
       } else if (mode === 'blame') {
         const path = input.path as string
-        const ref = (input.ref as string | undefined) ?? defaultBranch
+        const ref = (input.ref as string | undefined) ?? getRepoRef(repoInfo)
         const blameData = await fetchBlameViaProxy(owner, name, ref, path)
         const authorStats: Record<string, number> = {}
         for (const range of blameData.ranges) {
@@ -191,9 +192,9 @@ export async function handleToolCall(
       try {
         const parsed = JSON.parse(result) as Record<string, unknown>
         if (typeof parsed.error === 'string' && parsed.error.includes('File not found')) {
-          const { owner, name, defaultBranch } = options.repoInfo
+          const { owner, name } = options.repoInfo
           const input = toolCall.input as { path: string; startLine?: number; endLine?: number }
-          const content = await fetchFileViaProxy(owner, name, defaultBranch, input.path)
+          const content = await fetchFileViaProxy(owner, name, getRepoRef(options.repoInfo), input.path)
           const lines = content.split('\n')
           const hasRange = input.startLine !== undefined || input.endLine !== undefined
           let output: Record<string, unknown>

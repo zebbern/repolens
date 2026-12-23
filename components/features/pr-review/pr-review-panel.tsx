@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { AlertCircle, Loader2 } from "lucide-react"
 import { useRepositoryData } from "@/providers"
 import { usePRReviewState, usePRReviewActions } from "@/providers/pr-review-provider"
@@ -13,7 +13,13 @@ import { DiffViewer } from "./diff-viewer"
 // PRReviewPanel
 // ---------------------------------------------------------------------------
 
-export function PRReviewPanel() {
+interface PRReviewPanelProps {
+  /** Pull request to open first, instead of the list. */
+  pullNumber?: number | null
+  onPullNumberChange?: (pullNumber: number | null) => void
+}
+
+export function PRReviewPanel({ pullNumber = null, onPullNumberChange }: PRReviewPanelProps) {
   const { repo } = useRepositoryData()
   const { pr, files, status, error, availablePRs, isFileTruncated } = usePRReviewState()
   const { loadPRList, selectPR, reset } = usePRReviewActions()
@@ -23,21 +29,23 @@ export function PRReviewPanel() {
   const owner = repo?.owner ?? ""
   const name = repo?.name ?? ""
 
-  // Load PRs when repo is available
+  // Load the linked PR, or the list, when repo is available
+  const initialPullNumberRef = useRef(pullNumber)
   useEffect(() => {
-    if (owner && name) {
-      loadPRList(owner, name)
-    }
-  }, [owner, name, loadPRList])
+    if (!owner || !name) return
+    if (initialPullNumberRef.current === null) loadPRList(owner, name)
+    else selectPR(owner, name, initialPullNumberRef.current)
+  }, [owner, name, loadPRList, selectPR])
 
   const handleSelectPR = useCallback(
     (prMeta: { number: number }) => {
       if (owner && name) {
         setSelectedFilename(null)
         selectPR(owner, name, prMeta.number)
+        onPullNumberChange?.(prMeta.number)
       }
     },
-    [owner, name, selectPR],
+    [owner, name, selectPR, onPullNumberChange],
   )
 
   const handleLoadPulls = useCallback(
@@ -51,7 +59,10 @@ export function PRReviewPanel() {
 
   const handleBack = useCallback(() => {
     reset()
-  }, [reset])
+    onPullNumberChange?.(null)
+    // The list was never loaded when a link opened the PR directly.
+    if (owner && name && availablePRs.length === 0) loadPRList(owner, name)
+  }, [reset, onPullNumberChange, owner, name, availablePRs.length, loadPRList])
 
   // No repo connected — show a prompt
   if (!repo) {

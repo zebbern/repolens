@@ -177,6 +177,12 @@ describe('buildFixPrompt', () => {
     expect(out).toContain('regression test')
   })
 
+  it('names a linked branch instead of the default one', () => {
+    const prompt = buildFixPrompt(createIssue(), { ...createRepo(), ref: 'feat/x' })
+    expect(prompt).toContain('@ `feat/x`')
+    expect(prompt).not.toContain('default branch')
+  })
+
   it('includes repo URL @ default branch when repo is provided', () => {
     const out = buildFixPrompt(createIssue(), createRepo())
     expect(out).toContain('https://github.com/acme/widget @ `main`')

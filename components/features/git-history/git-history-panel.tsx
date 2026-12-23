@@ -7,6 +7,7 @@ import { useApp, useRepositoryData, useRepositoryActions } from "@/providers"
 import type { RepositorySession } from "@/providers/repository-provider"
 import { useGitHistory, type GitHistoryView } from "@/hooks/use-git-history"
 import { fetchFileViaProxy } from "@/lib/github/client"
+import { getRepoRef } from "@/lib/github/linked-tree"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip"
@@ -71,7 +72,8 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
 
   const owner = repo?.owner ?? ''
   const name = repo?.name ?? ''
-  const defaultBranch = repo?.defaultBranch ?? 'main'
+  const linkedRef = repo?.ref
+  const loadedRef = repo ? getRepoRef(repo) : 'main'
 
   // File content for blame view
   const [fileContent, setFileContent] = useState<string>('')
@@ -108,13 +110,13 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
         return
       }
       loadingCommitsSessionRef.current = requestSession
-      void fetchCommits(owner, name).finally(() => {
+      void fetchCommits(owner, name, { ref: linkedRef }).finally(() => {
         if (loadingCommitsSessionRef.current === requestSession) {
           loadingCommitsSessionRef.current = null
         }
       })
     }
-  }, [owner, name, viewMode, commitsSession, repositorySession]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [owner, name, linkedRef, viewMode, commitsSession, repositorySession]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cache commits when they change
   useEffect(() => {
@@ -130,12 +132,12 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
     if (!owner || !name || !activeFile || !isRepositorySessionCurrent(requestSession)) return
 
     if (viewMode === 'blame') {
-      fetchBlame(owner, name, defaultBranch, activeFile)
+      fetchBlame(owner, name, loadedRef, activeFile)
       // Also fetch file content for the blame view
       queueMicrotask(() => {
         if (!cancelled) setIsLoadingFile(true)
       })
-      fetchFileViaProxy(owner, name, defaultBranch, activeFile)
+      fetchFileViaProxy(owner, name, loadedRef, activeFile)
         .then((content) => {
           if (cancelled || !isRepositorySessionCurrent(requestSession)) return
           setFileContent(content)
@@ -151,10 +153,10 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
     }
 
     if (viewMode === 'file-history') {
-      fetchFileHistory(owner, name, activeFile)
+      fetchFileHistory(owner, name, activeFile, linkedRef)
     }
     return () => { cancelled = true }
-  }, [activeFile, viewMode, owner, name, defaultBranch, repositorySession]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeFile, viewMode, owner, name, linkedRef, loadedRef, repositorySession]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // When navigateToFile is set, switch to blame view
   useEffect(() => {

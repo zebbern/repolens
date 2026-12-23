@@ -13,6 +13,11 @@ const baseFields = {
   provider: providerSchema,
   model: z.string().min(1).max(100).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:\/-]*$/),
   apiKey: z.string().min(1).max(500),
+  /** Set by the route from the replayed conversation, never taken from the request body. */
+  turn: z.object({
+    completedSteps: z.number().int().min(0),
+    restoredSkillIds: z.array(SKILL_ID_SCHEMA),
+  }).optional(),
 }
 
 const chatOptionsSchema = z.object({

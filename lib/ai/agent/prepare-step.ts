@@ -41,6 +41,7 @@ type PrepareStepParams = {
 type PrepareStepResult = {
   messages?: ModelMessage[]
   activeTools?: AgentToolName[]
+  toolChoice?: 'none'
 } | undefined
 
 /**
@@ -102,13 +103,22 @@ function extractLoadedSkillIds(messages: ModelMessage[]): string[] {
  * Core tools are always available. Skill-specific tools are unlocked
  * when the corresponding skill has been loaded via `loadSkill`.
  */
-function getActiveTools(messages: ModelMessage[]): AgentToolName[] {
-  const loadedSkills = extractLoadedSkillIds(messages)
-  const skillTools = loadedSkills.flatMap(id => SKILL_TOOLS[id] ?? [])
+function getActiveTools(
+  messages: ModelMessage[],
+  restoredSkillIds: readonly string[],
+): AgentToolName[] {
+  const loadedSkills = new Set([...restoredSkillIds, ...extractLoadedSkillIds(messages)])
+  const skillTools = [...loadedSkills].flatMap(id => SKILL_TOOLS[id] ?? [])
   return [...CORE_TOOLS, ...skillTools]
 }
 
-/** Cache of compactor functions keyed by `maxSteps-model`. */
+/** Added on the last step of a turn, when tools are switched off. */
+const FINAL_STEP_MESSAGE: ModelMessage = {
+  role: 'user',
+  content: 'The tool budget for this turn is used up. Answer now with what you have found, and say plainly what you did not get to check.',
+}
+
+/** Cache of compactor functions keyed by `maxSteps-model-contextWindow`. */
 const compactorCache = new Map<string, (params: { stepNumber: number; messages: ModelMessage[] }) => { messages: ModelMessage[] } | undefined>()
 
 /**
@@ -119,6 +129,7 @@ const compactorCache = new Map<string, (params: { stepNumber: number; messages: 
  * 2. Content-level compaction via `createContextCompactor` (always active)
  * 3. Progressive tool disclosure via `activeTools` — only core tools available
  *    until skills are loaded, which unlock additional tools
+ * 4. Step budget — the last step of a turn must answer instead of calling a tool
  */
 export function buildPrepareStep() {
   return ({ stepNumber, messages, experimental_context }: PrepareStepParams): PrepareStepResult => {
@@ -132,7 +143,7 @@ export function buildPrepareStep() {
 
     // 2. Content-level compaction (always enabled)
     if (ctx) {
-      const cacheKey = `${ctx.maxSteps}-${ctx.model}`
+      const cacheKey = `${ctx.maxSteps}-${ctx.model}-${ctx.contextWindow}`
       let compactor = compactorCache.get(cacheKey)
       if (!compactor) {
         compactor = createContextCompactor({
@@ -143,7 +154,13 @@ export function buildPrepareStep() {
         compactorCache.set(cacheKey, compactor)
       }
 
-      const compacted = compactor({ stepNumber, messages: processedMessages })
+      // `stepNumber` restarts at 0 on every request, and most requests are one
+      // step long, so count the tool results already in the conversation instead.
+      const toolSteps = processedMessages.filter(message => message.role === 'tool').length
+      const compacted = compactor({
+        stepNumber: Math.max(stepNumber, toolSteps),
+        messages: processedMessages,
+      })
       if (compacted) {
         processedMessages = compacted.messages
       }
@@ -153,7 +170,16 @@ export function buildPrepareStep() {
     const trustedControlMessages = ctx
       ? messages.slice(ctx.trustedControlStartIndex)
       : []
-    const activeTools = getActiveTools(trustedControlMessages)
+    const activeTools = getActiveTools(trustedControlMessages, ctx?.restoredSkillIds ?? [])
+
+    // 4. Step budget
+    if (ctx && ctx.completedSteps + stepNumber >= ctx.maxSteps - 1) {
+      return {
+        messages: [...processedMessages, FINAL_STEP_MESSAGE],
+        activeTools,
+        toolChoice: 'none',
+      }
+    }
 
     return { messages: processedMessages, activeTools }
   }

@@ -122,11 +122,29 @@ describe('buildPrepareCall', () => {
       const result = await prepareCall({ options: BASE_CHAT })
       expect(result.experimental_context).toEqual({
         maxSteps: 50,
+        completedSteps: 0,
         model: 'gpt-4o',
         provider: 'openai',
         contextWindow: 128_000,
         trustedControlStartIndex: 0,
+        restoredSkillIds: [],
       })
+    })
+
+    it('counts steps from earlier requests of the turn against the budget', async () => {
+      const prepareCall = buildPrepareCall()
+      const result = await prepareCall({
+        options: { ...BASE_CHAT, maxSteps: 30, turn: { completedSteps: 12, restoredSkillIds: ['security-audit'] } },
+      })
+      expect(mockStepCountIs).toHaveBeenLastCalledWith(18)
+      expect(result.experimental_context).toMatchObject({
+        completedSteps: 12, restoredSkillIds: ['security-audit'],
+      })
+
+      await prepareCall({
+        options: { ...BASE_CHAT, maxSteps: 30, turn: { completedSteps: 40, restoredSkillIds: [] } },
+      })
+      expect(mockStepCountIs).toHaveBeenLastCalledWith(1)
     })
   })
 

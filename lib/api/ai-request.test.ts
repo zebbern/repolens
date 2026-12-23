@@ -100,14 +100,14 @@ describe('validateBoundedUIMessages', () => {
     expect(tooManyMessages.success).toBe(false)
     if (!tooManyMessages.success) expect(tooManyMessages.response.status).toBe(413)
 
-    const fiftyParts = {
+    const maxParts = {
       id: 'parts',
       role: 'user' as const,
       parts: Array.from({ length: AI_REQUEST_LIMITS.partsPerMessage }, () => ({ type: 'text' as const, text: 'x' })),
     }
-    expect((await validateBoundedUIMessages([fiftyParts], testTools)).success).toBe(true)
-    fiftyParts.parts.push({ type: 'text', text: 'x' })
-    const tooManyParts = await validateBoundedUIMessages([fiftyParts], testTools)
+    expect((await validateBoundedUIMessages([maxParts], testTools)).success).toBe(true)
+    maxParts.parts.push({ type: 'text', text: 'x' })
+    const tooManyParts = await validateBoundedUIMessages([maxParts], testTools)
     expect(tooManyParts.success).toBe(false)
     if (!tooManyParts.success) expect(tooManyParts.response.status).toBe(413)
   })

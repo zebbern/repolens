@@ -17,12 +17,17 @@ import {
  * Context passed through `experimental_context` for use in `prepareStep`.
  */
 export interface CompactionContext {
+  /** Model steps allowed for the whole turn, across every request it takes. */
   maxSteps: number
+  /** Steps this turn already used in earlier requests. */
+  completedSteps: number
   model: string
   provider: string
   contextWindow: number
   /** Messages present at request start; only later server-executed results can unlock tools. */
   trustedControlStartIndex: number
+  /** Skills loaded in earlier requests, already re-read from the server registry. */
+  restoredSkillIds: readonly string[]
 }
 
 /**
@@ -46,6 +51,8 @@ function buildAnthropicProviderOptions(mode: CallOptions['mode']) {
             keep: { type: 'tool_uses' as const, value: 10 },
             clearAtLeast: { type: 'input_tokens' as const, value: 5_000 },
             clearToolInputs: false,
+            // Skill instructions must survive for the rest of the conversation.
+            excludeTools: ['loadSkill'],
           },
           {
             type: 'compact_20260112' as const,
@@ -57,6 +64,11 @@ function buildAnthropicProviderOptions(mode: CallOptions['mode']) {
       },
     },
   }
+}
+
+/** Steps left for this request. A turn over budget still gets one step to answer. */
+function remainingSteps(stepBudget: number, context: CompactionContext) {
+  return stepCountIs(Math.max(1, stepBudget - context.completedSteps))
 }
 
 /**
@@ -181,6 +193,8 @@ export function buildPrepareCall() {
 
     const compactionContext: CompactionContext = {
       maxSteps: 50,
+      completedSteps: callOptions.turn?.completedSteps ?? 0,
+      restoredSkillIds: callOptions.turn?.restoredSkillIds ?? [],
       model,
       provider,
       contextWindow,
@@ -214,7 +228,7 @@ export function buildPrepareCall() {
             model,
             selectedSkillCount: callOptions.activeSkills?.length,
           }),
-          stopWhen: stepCountIs(stepBudget),
+          stopWhen: remainingSteps(stepBudget, compactionContext),
           ...(provider === 'anthropic' && {
             providerOptions: buildAnthropicProviderOptions('chat'),
           }),
@@ -236,7 +250,7 @@ export function buildPrepareCall() {
             model,
             selectedSkillCount: callOptions.activeSkills?.length,
           }),
-          stopWhen: stepCountIs(stepBudget),
+          stopWhen: remainingSteps(stepBudget, compactionContext),
           ...(provider === 'anthropic' && {
             providerOptions: buildAnthropicProviderOptions('docs'),
           }),
@@ -257,7 +271,7 @@ export function buildPrepareCall() {
             model,
             selectedSkillCount: callOptions.activeSkills?.length,
           }),
-          stopWhen: stepCountIs(stepBudget),
+          stopWhen: remainingSteps(stepBudget, compactionContext),
           ...(provider === 'anthropic' && {
             providerOptions: buildAnthropicProviderOptions('changelog'),
           }),

@@ -1,10 +1,11 @@
-import { createAgentUIStreamResponse, consumeStream, smoothStream, type UIMessage } from 'ai'
+import { createAgentUIStreamResponse, consumeStream, smoothStream } from 'ai'
 import * as z from 'zod'
 import { repoLensAgent } from '@/lib/ai/agent'
 import { AGENT_ROUTE_TOOLS } from '@/lib/ai/agent/route-tools'
 import { SKILL_ID_SCHEMA } from '@/lib/ai/skills/types'
-import { aiRequestSchemaError, readBoundedAIRequest, validateBoundedUIMessages } from '@/lib/api/ai-request'
+import { aiRequestSchemaError, readBoundedAIRequest } from '@/lib/api/ai-request'
 import { apiError } from '@/lib/api/error'
+import { admitAgentTurn, AGENT_REQUEST_LIMIT } from '@/lib/api/agent-request'
 import { applyRateLimit } from '@/lib/api/rate-limit'
 import type { NextRequest } from 'next/server'
 
@@ -28,7 +29,7 @@ const docsRequestSchema = z.object({
 })
 
 export async function POST(req: NextRequest) {
-  const rateLimited = applyRateLimit(req, { bucket: '/api/docs/generate', limit: 10, windowMs: 60_000 })
+  const rateLimited = applyRateLimit(req, { bucket: '/api/docs/generate', ...AGENT_REQUEST_LIMIT })
   if (rateLimited) return rateLimited
 
   const raw = await readBoundedAIRequest(req)
@@ -40,14 +41,14 @@ export async function POST(req: NextRequest) {
       return aiRequestSchemaError(parsed.error)
     }
     const { messages: rawMessages, ...rest } = parsed.data
-    const validatedMessages = await validateBoundedUIMessages(rawMessages, AGENT_ROUTE_TOOLS.docs)
-    if (!validatedMessages.success) return validatedMessages.response
-    const messages = validatedMessages.data as UIMessage[]
+    const admitted = await admitAgentTurn(req, '/api/docs/generate', rawMessages, AGENT_ROUTE_TOOLS.docs)
+    if (!admitted.success) return admitted.response
+    const { messages, turn } = admitted.data
 
     return await createAgentUIStreamResponse({
       agent: repoLensAgent,
       uiMessages: messages,
-      options: { mode: 'docs' as const, ...rest },
+      options: { mode: 'docs' as const, ...rest, turn },
       abortSignal: req.signal,
       // UIMessage[] doesn't match the generic TOOLS-dependent message type
       originalMessages: messages as never[],

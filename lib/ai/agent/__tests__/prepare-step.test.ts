@@ -29,10 +29,12 @@ const MESSAGES: ModelMessage[] = []
 function makeContext(overrides: Partial<CompactionContext> = {}): CompactionContext {
   return {
     maxSteps: 50,
+    completedSteps: 0,
     model: 'gpt-4o',
     provider: 'openai',
     contextWindow: 128_000,
     trustedControlStartIndex: 0,
+    restoredSkillIds: [],
     ...overrides,
   }
 }
@@ -331,6 +333,28 @@ describe('progressive tool disclosure', () => {
     })
     expect(result?.activeTools).toEqual(CORE_TOOLS)
     expect(result?.activeTools).not.toContain('scanIssues')
+  })
+
+  it('unlocks tools for skills the server restored from its registry', () => {
+    const result = buildPrepareStep()({
+      stepNumber: 0,
+      messages: MESSAGES,
+      experimental_context: makeContext({ restoredSkillIds: ['security-audit'] }),
+    })
+    expect(result?.activeTools).toContain('scanIssues')
+  })
+
+  it('switches tools off on the last step of the turn, counting earlier requests', () => {
+    const prepareStep = buildPrepareStep()
+    const params = { stepNumber: 0, messages: MESSAGES }
+
+    const secondToLast = prepareStep({ ...params, experimental_context: makeContext({ completedSteps: 48 }) })
+    expect(secondToLast?.toolChoice).toBeUndefined()
+    expect(secondToLast?.messages).toEqual([])
+
+    const last = prepareStep({ ...params, experimental_context: makeContext({ completedSteps: 49 }) })
+    expect(last?.toolChoice).toBe('none')
+    expect(last?.messages?.at(-1)).toMatchObject({ role: 'user' })
   })
 })
 

@@ -1,11 +1,12 @@
-import { createAgentUIStreamResponse, smoothStream, consumeStream, type UIMessage } from 'ai'
+import { createAgentUIStreamResponse, smoothStream, consumeStream } from 'ai'
 import * as z from 'zod'
 import { apiError } from '@/lib/api/error'
+import { admitAgentTurn, AGENT_REQUEST_LIMIT } from '@/lib/api/agent-request'
 import { applyRateLimit } from '@/lib/api/rate-limit'
 import { repoLensAgent } from '@/lib/ai/agent'
 import { AGENT_ROUTE_TOOLS } from '@/lib/ai/agent/route-tools'
 import { SKILL_ID_SCHEMA } from '@/lib/ai/skills/types'
-import { aiRequestSchemaError, readBoundedAIRequest, validateBoundedUIMessages } from '@/lib/api/ai-request'
+import { aiRequestSchemaError, readBoundedAIRequest } from '@/lib/api/ai-request'
 import type { NextRequest } from 'next/server'
 
 export const maxDuration = 120
@@ -30,7 +31,7 @@ const changelogRequestSchema = z.object({
 })
 
 export async function POST(req: NextRequest) {
-  const rateLimited = applyRateLimit(req, { bucket: '/api/changelog/generate', limit: 10, windowMs: 60_000 })
+  const rateLimited = applyRateLimit(req, { bucket: '/api/changelog/generate', ...AGENT_REQUEST_LIMIT })
   if (rateLimited) return rateLimited
 
   const raw = await readBoundedAIRequest(req)
@@ -43,13 +44,14 @@ export async function POST(req: NextRequest) {
     }
 
     const { messages: rawMessages, ...rest } = parsed.data
-    const validatedMessages = await validateBoundedUIMessages(rawMessages, AGENT_ROUTE_TOOLS.changelog)
-    if (!validatedMessages.success) return validatedMessages.response
-    const messages = validatedMessages.data as UIMessage[]
+    const admitted = await admitAgentTurn(req, '/api/changelog/generate', rawMessages, AGENT_ROUTE_TOOLS.changelog)
+    if (!admitted.success) return admitted.response
+    const { messages, turn } = admitted.data
 
     const options = {
       mode: 'changelog' as const,
       ...rest,
+      turn,
     }
 
     return await createAgentUIStreamResponse({

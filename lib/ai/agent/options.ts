@@ -9,10 +9,14 @@ const repoContextSchema = z.object({
   structure: z.string().max(200_000),
 })
 
+/** Tokens the model accepts, as its provider reported them to the browser. */
+export const CONTEXT_WINDOW_SCHEMA = z.number().int().positive().max(100_000_000)
+
 const baseFields = {
   provider: providerSchema,
   model: z.string().min(1).max(100).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:\/-]*$/),
   apiKey: z.string().min(1).max(500),
+  contextWindow: CONTEXT_WINDOW_SCHEMA.optional(),
   /** Set by the route from the replayed conversation, never taken from the request body. */
   turn: z.object({
     completedSteps: z.number().int().min(0),

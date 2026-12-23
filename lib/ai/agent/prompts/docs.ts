@@ -1,4 +1,3 @@
-import { getModelContextWindow } from '@/lib/ai/providers'
 import {
   mermaidRulesSectionRaw,
   skillDiscoverySection,
@@ -13,7 +12,7 @@ export interface DocsPromptOptions {
   docType: DocType
   hasTargetFile: boolean
   stepBudget: number
-  model: string
+  contextWindow: number
   selectedSkillCount?: number
 }
 
@@ -302,7 +301,7 @@ The structural index (provided in your context) contains per-file: path, languag
  * Extracted from `app/api/docs/generate/route.ts` — must remain functionally identical.
  */
 export function buildDocsPrompt(opts: DocsPromptOptions): string {
-  const { docType, hasTargetFile, stepBudget, model, selectedSkillCount } = opts
+  const { docType, hasTargetFile, stepBudget, contextWindow, selectedSkillCount } = opts
 
   let systemPrompt = DOC_BASE_PROMPTS[docType] || DOC_BASE_PROMPTS['custom']
 
@@ -335,7 +334,7 @@ You have up to ${stepBudget} tool-call rounds. Plan efficiently:
 - Your final response should be the complete documentation in markdown
 
 ## Model Context
-Your context window is approximately ${getModelContextWindow(model).toLocaleString()} tokens. The structural index has been sized accordingly.`
+Your context window is approximately ${contextWindow.toLocaleString()} tokens. The structural index has been sized accordingly.`
 
   systemPrompt += `\n\n${untrustedDataPolicySection()}`
   systemPrompt += `\n\n${skillDiscoverySection(selectedSkillCount)}`

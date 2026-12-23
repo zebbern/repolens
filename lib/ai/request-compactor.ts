@@ -12,6 +12,13 @@ const DEFAULT_CONTEXT_WINDOW = 128_000
 /** Share of the context window for repository context plus conversation. The rest is for prompts and output. */
 const CONTEXT_WINDOW_SHARE = 0.6
 
+/**
+ * Budget at most this many tokens of context window. Every tool call sends the whole
+ * conversation again and users pay for each copy, so a 1M-token model does not get
+ * five times the history of a 200K one.
+ */
+const MAX_BUDGETED_WINDOW = 200_000
+
 /** Always leave room for a few results, even on very small models. */
 const MIN_CONVERSATION_BYTES = 32 * 1024
 
@@ -46,7 +53,7 @@ export function getConversationBudget(requestContext: Record<string, unknown>): 
     AI_REQUEST_LIMITS.aggregateMessageBytes,
     AI_REQUEST_LIMITS.bodyBytes - contextBytes,
   ) - SAFETY_MARGIN_BYTES)
-  const modelBytes = contextWindow * BYTES_PER_TOKEN * CONTEXT_WINDOW_SHARE - contextBytes
+  const modelBytes = Math.min(contextWindow, MAX_BUDGETED_WINDOW) * BYTES_PER_TOKEN * CONTEXT_WINDOW_SHARE - contextBytes
   return {
     maxBytes,
     targetBytes: Math.min(maxBytes, Math.max(MIN_CONVERSATION_BYTES, modelBytes)),

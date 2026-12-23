@@ -118,9 +118,6 @@ const FINAL_STEP_MESSAGE: ModelMessage = {
   content: 'The tool budget for this turn is used up. Answer now with what you have found, and say plainly what you did not get to check.',
 }
 
-/** Cache of compactor functions keyed by `maxSteps-model-contextWindow`. */
-const compactorCache = new Map<string, (params: { stepNumber: number; messages: ModelMessage[] }) => { messages: ModelMessage[] } | undefined>()
-
 /**
  * Build the `prepareStep` function for the ToolLoopAgent.
  *
@@ -143,16 +140,11 @@ export function buildPrepareStep() {
 
     // 2. Content-level compaction (always enabled)
     if (ctx) {
-      const cacheKey = `${ctx.maxSteps}-${ctx.model}-${ctx.contextWindow}`
-      let compactor = compactorCache.get(cacheKey)
-      if (!compactor) {
-        compactor = createContextCompactor({
-          maxSteps: ctx.maxSteps,
-          contextWindow: ctx.contextWindow,
-          provider: ctx.provider,
-        })
-        compactorCache.set(cacheKey, compactor)
-      }
+      const compactor = createContextCompactor({
+        maxSteps: ctx.maxSteps,
+        contextWindow: ctx.contextWindow,
+        provider: ctx.provider,
+      })
 
       // `stepNumber` restarts at 0 on every request, and most requests are one
       // step long, so count the tool results already in the conversation instead.

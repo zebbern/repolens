@@ -1,15 +1,11 @@
-import { describe, it, expect, vi } from 'vitest'
-
-vi.mock('@/lib/ai/providers', () => ({
-  getModelContextWindow: vi.fn().mockReturnValue(128_000),
-}))
+import { describe, it, expect } from 'vitest'
 
 import { buildChangelogPrompt, type ChangelogPromptOptions } from '../prompts/changelog'
 import type { ChangelogType } from '@/lib/changelog/types'
 
 const BASE_OPTS: Omit<ChangelogPromptOptions, 'changelogType'> = {
   stepBudget: 40,
-  model: 'gpt-4o',
+  contextWindow: 128_000,
 }
 
 const CHANGELOG_TYPES: ChangelogType[] = [

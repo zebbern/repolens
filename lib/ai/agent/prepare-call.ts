@@ -40,26 +40,37 @@ const COMPACTION_INSTRUCTIONS: Record<CallOptions['mode'], string> = {
   changelog: 'Summarize the changelog analysis so far, preserving: all commits examined, key changes identified, categorization decisions made, and what remains to be processed.',
 }
 
-function buildAnthropicProviderOptions(mode: CallOptions['mode']) {
+/**
+ * Claude models that accept `compact_20260112`. Others, such as Claude Haiku 4.5,
+ * answer a request that contains it with a 400 error.
+ */
+const COMPACTION_MODELS = /claude-(?:(?:fable|mythos|opus|sonnet)-5|haiku-5-5|mythos-preview|opus-4-[678]|sonnet-4-6)(?!\d)/
+
+/**
+ * The browser already keeps a conversation well inside the context window. These edits
+ * are the safety net behind it, so they scale with the window the model really has.
+ */
+function buildAnthropicProviderOptions(mode: CallOptions['mode'], model: string, contextWindow: number) {
   return {
     anthropic: {
       contextManagement: {
         edits: [
           {
             type: 'clear_tool_uses_20250919' as const,
-            trigger: { type: 'input_tokens' as const, value: 80_000 },
+            trigger: { type: 'input_tokens' as const, value: Math.min(Math.round(contextWindow * 0.4), 160_000) },
             keep: { type: 'tool_uses' as const, value: 10 },
             clearAtLeast: { type: 'input_tokens' as const, value: 5_000 },
             clearToolInputs: false,
             // Skill instructions must survive for the rest of the conversation.
             excludeTools: ['loadSkill'],
           },
-          {
+          ...(COMPACTION_MODELS.test(model) ? [{
             type: 'compact_20260112' as const,
-            trigger: { type: 'input_tokens' as const, value: 150_000 },
+            // The API rejects a trigger below 50,000 tokens.
+            trigger: { type: 'input_tokens' as const, value: Math.max(Math.round(contextWindow * 0.75), 50_000) },
             instructions: COMPACTION_INSTRUCTIONS[mode],
             pauseAfterCompaction: false,
-          },
+          }] : []),
         ],
       },
     },
@@ -182,7 +193,7 @@ export function buildPrepareCall() {
   return async (baseCallArgs: PrepareCallArgs) => {
     const { options: callOptions } = baseCallArgs
     const { provider, model, apiKey } = callOptions
-    const contextWindow = getModelContextWindow(model)
+    const contextWindow = getModelContextWindow(model, callOptions.contextWindow)
     const toolCount = Object.keys(codeTools).length
     const wrappedModel = await wrapWithDevTools(
       wrapLanguageModel({
@@ -225,12 +236,11 @@ export function buildPrepareCall() {
             stepBudget,
             contextWindow,
             toolCount,
-            model,
             selectedSkillCount: callOptions.activeSkills?.length,
           }),
           stopWhen: remainingSteps(stepBudget, compactionContext),
           ...(provider === 'anthropic' && {
-            providerOptions: buildAnthropicProviderOptions('chat'),
+            providerOptions: buildAnthropicProviderOptions('chat', model, contextWindow),
           }),
           experimental_context: compactionContext,
         }
@@ -247,12 +257,12 @@ export function buildPrepareCall() {
             docType: callOptions.docType,
             hasTargetFile: Boolean(callOptions.targetFile),
             stepBudget,
-            model,
+            contextWindow,
             selectedSkillCount: callOptions.activeSkills?.length,
           }),
           stopWhen: remainingSteps(stepBudget, compactionContext),
           ...(provider === 'anthropic' && {
-            providerOptions: buildAnthropicProviderOptions('docs'),
+            providerOptions: buildAnthropicProviderOptions('docs', model, contextWindow),
           }),
           experimental_context: compactionContext,
         }
@@ -268,12 +278,12 @@ export function buildPrepareCall() {
           instructions: buildChangelogPrompt({
             changelogType: callOptions.changelogType,
             stepBudget,
-            model,
+            contextWindow,
             selectedSkillCount: callOptions.activeSkills?.length,
           }),
           stopWhen: remainingSteps(stepBudget, compactionContext),
           ...(provider === 'anthropic' && {
-            providerOptions: buildAnthropicProviderOptions('changelog'),
+            providerOptions: buildAnthropicProviderOptions('changelog', model, contextWindow),
           }),
           experimental_context: compactionContext,
         }

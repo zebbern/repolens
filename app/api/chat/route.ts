@@ -1,6 +1,7 @@
 import { createAgentUIStreamResponse, consumeStream, smoothStream } from 'ai'
 import * as z from 'zod'
 import { repoLensAgent } from '@/lib/ai/agent'
+import { CONTEXT_WINDOW_SCHEMA } from '@/lib/ai/agent/options'
 import { AGENT_ROUTE_TOOLS } from '@/lib/ai/agent/route-tools'
 import { SKILL_ID_SCHEMA } from '@/lib/ai/skills/types'
 import { aiRequestSchemaError, readBoundedAIRequest } from '@/lib/api/ai-request'
@@ -16,6 +17,7 @@ const chatRequestSchema = z.object({
   provider: z.enum(['openai', 'google', 'anthropic', 'openrouter']),
   model: z.string().min(1).max(100).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/),
   apiKey: z.string().min(1).max(500),
+  contextWindow: CONTEXT_WINDOW_SCHEMA.optional(),
   repoContext: z.object({
     name: z.string().trim().min(1).max(256),
     description: z.string().max(2_000),

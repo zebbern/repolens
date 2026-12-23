@@ -47,6 +47,11 @@ describe('getConversationBudget', () => {
     expect(getConversationBudget({ contextWindow: 1_000_000 }).targetBytes).toBeGreaterThan(budget.targetBytes)
   })
 
+  it('does not grow the history past a 200K window, because every tool call pays for it again', () => {
+    const at200K = getConversationBudget({ contextWindow: 200_000 })
+    expect(getConversationBudget({ contextWindow: 1_000_000 }).targetBytes).toBeCloseTo(at200K.targetBytes, -1)
+  })
+
   it('keeps a usable minimum for very small models', () => {
     expect(getConversationBudget({ contextWindow: 4_000 }).targetBytes).toBeGreaterThanOrEqual(32 * 1024)
   })

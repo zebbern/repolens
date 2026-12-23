@@ -245,4 +245,19 @@ describe('POST /api/models/google', () => {
     expect(ids[0]).toBe('gemini-1.5-pro')
     expect(ids[1]).toBe('gemini-1.5-flash')
   })
+
+  it('puts the newest version first and leaves out image and speech models', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        models: ['gemini-2.5-pro', 'gemini-4-neon', 'gemini-3.1-flash-image', 'gemini-3.8-flash', 'gemini-2.5-flash-preview-tts']
+          .map(id => ({ name: `models/${id}`, supportedGenerationMethods: ['generateContent'] })),
+      }),
+    })
+
+    const response = await POST(createRequest({ apiKey: 'AIvalid-key' }))
+    const data = await response.json()
+
+    expect(data.models.map((m: { id: string }) => m.id)).toEqual(['gemini-4-neon', 'gemini-3.8-flash', 'gemini-2.5-pro'])
+  })
 })

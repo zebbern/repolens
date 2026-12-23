@@ -4,6 +4,7 @@ import { apiError } from '@/lib/api/error'
 import { admitAgentTurn, AGENT_REQUEST_LIMIT } from '@/lib/api/agent-request'
 import { applyRateLimit } from '@/lib/api/rate-limit'
 import { repoLensAgent } from '@/lib/ai/agent'
+import { CONTEXT_WINDOW_SCHEMA } from '@/lib/ai/agent/options'
 import { AGENT_ROUTE_TOOLS } from '@/lib/ai/agent/route-tools'
 import { SKILL_ID_SCHEMA } from '@/lib/ai/skills/types'
 import { aiRequestSchemaError, readBoundedAIRequest } from '@/lib/api/ai-request'
@@ -16,6 +17,7 @@ const changelogRequestSchema = z.object({
   provider: z.enum(['openai', 'google', 'anthropic', 'openrouter']),
   model: z.string().min(1).max(100).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/),
   apiKey: z.string().min(1).max(500),
+  contextWindow: CONTEXT_WINDOW_SCHEMA.optional(),
   changelogType: z.enum(['conventional', 'release-notes', 'keep-a-changelog', 'custom']),
   repoContext: z.object({
     name: z.string().trim().min(1).max(256),

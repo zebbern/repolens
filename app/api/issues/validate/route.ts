@@ -87,8 +87,8 @@ export async function POST(req: NextRequest) {
         contextMessage,
         { role: 'user', content: 'Validate the finding and respond with the required JSON object.' },
       ],
-      maxOutputTokens: 500,
-      temperature: 0.1,
+      // Reasoning models spend part of this on thinking before they write the verdict.
+      maxOutputTokens: 4_000,
     })
 
     const result = parseValidationResponse(text, issue.id)

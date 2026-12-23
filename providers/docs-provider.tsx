@@ -17,7 +17,7 @@ import { useAPIKeys, useRepositoryActions, useRepositoryData } from '@/providers
 import { buildFileTreeString } from '@/lib/github/fetcher'
 import { buildStructuralIndexAsync } from '@/lib/ai/structural-index'
 import { createAgentTransport } from '@/lib/ai/agent-transport'
-import { getMaxIndexBytesForModel } from '@/lib/ai/providers'
+import { getMaxIndexBytesForModel, getModelContextWindow } from '@/lib/ai/providers'
 import { handleToolCall, type AddToolOutputFn } from '@/lib/ai/tool-call-handler'
 import { flattenFiles, type CodeIndex } from '@/lib/code/code-index'
 import type { GenContext, GeneratedDoc, DocType } from '@/lib/docs'
@@ -86,13 +86,14 @@ function createDocsTransportController() {
 
       const { selectedModel, apiKeys, repoContext, codeIndex, genContext } = current
       const structuralIndex = await buildStructuralIndexAsync(codeIndex, {
-        maxIndexBytes: getMaxIndexBytesForModel(selectedModel.id),
+        maxIndexBytes: getMaxIndexBytesForModel(selectedModel.id, selectedModel.contextLength),
       })
 
       return {
         provider: selectedModel.provider,
         model: selectedModel.id,
         apiKey: apiKeys[selectedModel.provider].key,
+        contextWindow: getModelContextWindow(selectedModel.id, selectedModel.contextLength),
         docType: genContext.docType,
         repoContext,
         structuralIndex,

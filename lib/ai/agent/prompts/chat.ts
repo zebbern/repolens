@@ -1,4 +1,3 @@
-import { getModelContextWindow } from '@/lib/ai/providers'
 import {
   mermaidRulesSectionChat,
   skillDiscoverySection,
@@ -12,7 +11,6 @@ export interface ChatPromptOptions {
   stepBudget: number
   contextWindow: number
   toolCount: number
-  model: string
   selectedSkillCount?: number
 }
 
@@ -21,7 +19,7 @@ export interface ChatPromptOptions {
  * Extracted from `app/api/chat/route.ts` — must remain functionally identical.
  */
 export function buildChatPrompt(opts: ChatPromptOptions): string {
-  const { hasRepositoryContext, hasPinnedContext, stepBudget, model, toolCount, selectedSkillCount } = opts
+  const { hasRepositoryContext, hasPinnedContext, stepBudget, contextWindow, toolCount, selectedSkillCount } = opts
 
   let systemPrompt = `You are CodeDoc, a senior software engineer with full access to the codebase. You help developers understand code, answer architecture questions, write documentation, and create diagrams.
 
@@ -63,7 +61,7 @@ You have up to ${stepBudget} tool-call rounds. Plan your approach:
 - If approaching the step limit, prioritize completing your output over reading more files
 
 ## Model Context
-Your context window is approximately ${getModelContextWindow(model).toLocaleString()} tokens. The structural index has been sized accordingly.
+Your context window is approximately ${contextWindow.toLocaleString()} tokens. The structural index has been sized accordingly.
 
 ## Response Guidelines
 - Use markdown formatting: headings, lists, tables, code blocks

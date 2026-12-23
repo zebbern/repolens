@@ -1,8 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
-
-vi.mock('@/lib/ai/providers', () => ({
-  getModelContextWindow: vi.fn().mockReturnValue(128_000),
-}))
+import { describe, it, expect } from 'vitest'
 
 import { buildChatPrompt, type ChatPromptOptions } from '../prompts/chat'
 
@@ -10,7 +6,6 @@ const BASE_OPTS: ChatPromptOptions = {
   stepBudget: 50,
   contextWindow: 128_000,
   toolCount: 12,
-  model: 'gpt-4o',
   hasRepositoryContext: false,
   hasPinnedContext: false,
 }

@@ -19,7 +19,7 @@ import { buildFileTreeString } from "@/lib/github/fetcher"
 import { downloadFile } from "@/lib/export"
 import { buildStructuralIndexAsync } from "@/lib/ai/structural-index"
 import { createAgentTransport } from "@/lib/ai/agent-transport"
-import { getMaxIndexBytesForModel } from "@/lib/ai/providers"
+import { getMaxIndexBytesForModel, getModelContextWindow } from "@/lib/ai/providers"
 import { serializeToolResult } from "@/lib/ai/agent/prompt-context"
 import { handleToolCall, type AddToolOutputFn } from "@/lib/ai/tool-call-handler"
 import { executeToolLocally, type ToolExecutorOptions } from "@/lib/ai/client-tool-executor"
@@ -303,7 +303,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
     let structuralIndex: string
     try {
       structuralIndex = await buildStructuralIndexAsync(codeIndex, {
-        maxIndexBytes: getMaxIndexBytesForModel(selectedModel.id),
+        maxIndexBytes: getMaxIndexBytesForModel(selectedModel.id, selectedModel.contextLength),
       })
     } catch (error) {
       if (canCommit()) {
@@ -325,6 +325,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
       provider: selectedModel.provider,
       model: selectedModel.id,
       apiKey: apiKeys[selectedModel.provider].key,
+      contextWindow: getModelContextWindow(selectedModel.id, selectedModel.contextLength),
       repoContext,
       structuralIndex,
       pinnedContext: pinnedResult.content || undefined,
@@ -472,6 +473,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
           inputTokens={tokenUsage?.inputTokens ?? 0}
           outputTokens={tokenUsage?.outputTokens ?? 0}
           model={selectedModel.id}
+          contextLength={selectedModel.contextLength}
         />
       )}
 

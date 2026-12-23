@@ -5,21 +5,21 @@ export const PROVIDERS: Record<AIProvider, ProviderInfo> = {
   openai: {
     id: 'openai',
     name: 'OpenAI',
-    description: 'GPT-5.4',
+    description: 'GPT models',
     docsUrl: 'https://platform.openai.com/api-keys',
     keyPrefix: 'sk-',
   },
   google: {
     id: 'google',
     name: 'Google',
-    description: 'Gemini Pro, Gemini Flash',
+    description: 'Gemini models',
     docsUrl: 'https://aistudio.google.com/apikey',
     keyPrefix: 'AI',
   },
   anthropic: {
     id: 'anthropic',
     name: 'Anthropic',
-    description: 'Claude 4.6 Sonnet, Claude 4.6 Opus',
+    description: 'Claude models',
     docsUrl: 'https://console.anthropic.com/settings/keys',
     keyPrefix: 'sk-ant-',
   },
@@ -32,10 +32,14 @@ export const PROVIDERS: Record<AIProvider, ProviderInfo> = {
   },
 }
 
-/** Preferred default model ID substrings per provider. Uses `.includes()` matching. */
+/**
+ * Part of the default model's ID per provider: the first listed model that contains it
+ * wins. Model lists are newest first, so names without a version follow new releases.
+ */
 export const DEFAULT_MODELS: Partial<Record<AIProvider, string>> = {
-  anthropic: 'claude-sonnet-4-6',
-  google: 'gemini-2.5-pro',
+  openai: '-sol',
+  anthropic: 'claude-sonnet',
+  google: 'gemini-4-neon',
 }
 
 export const STORAGE_KEY = 'codedoc-api-keys'

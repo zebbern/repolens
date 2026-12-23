@@ -141,7 +141,10 @@ vi.mock('./pin-file-picker', () => ({ PinFilePicker: () => null }))
 vi.mock('./token-usage-footer', () => ({ TokenUsageFooter: () => null }))
 vi.mock('@/lib/github/fetcher', () => ({ buildFileTreeString: vi.fn(() => 'tree') }))
 vi.mock('@/lib/ai/structural-index', () => ({ buildStructuralIndexAsync: vi.fn(async () => '{}') }))
-vi.mock('@/lib/ai/providers', () => ({ getMaxIndexBytesForModel: vi.fn(() => 50_000) }))
+vi.mock('@/lib/ai/providers', () => ({
+  getMaxIndexBytesForModel: vi.fn(() => 50_000),
+  getModelContextWindow: vi.fn(() => 128_000),
+}))
 vi.mock('@/lib/ai/tool-call-handler', () => ({ handleToolCall: vi.fn() }))
 vi.mock('@/lib/ai/client-tool-executor', () => ({ executeToolLocally: vi.fn() }))
 vi.mock('@/lib/export', () => ({ downloadFile: vi.fn() }))

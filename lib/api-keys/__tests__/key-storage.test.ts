@@ -218,20 +218,30 @@ describe('findDefaultModel', () => {
 
   it('returns the preferred model for anthropic', () => {
     const models = [
-      model('claude-3-opus', 'anthropic'),
-      model('claude-sonnet-4-6-20250514', 'anthropic'),
+      model('claude-opus-5-6', 'anthropic'),
+      model('claude-sonnet-5-6', 'anthropic'),
+      model('claude-sonnet-4-6', 'anthropic'),
     ]
     const result = findDefaultModel(models, 'anthropic')
-    expect(result!.id).toBe('claude-sonnet-4-6-20250514')
+    expect(result!.id).toBe('claude-sonnet-5-6')
   })
 
   it('returns the preferred model for google', () => {
     const models = [
-      model('gemini-1.5-flash', 'google'),
-      model('gemini-2.5-pro-preview', 'google'),
+      model('gemini-4-carbon', 'google'),
+      model('gemini-4-neon', 'google'),
     ]
     const result = findDefaultModel(models, 'google')
-    expect(result!.id).toBe('gemini-2.5-pro-preview')
+    expect(result!.id).toBe('gemini-4-neon')
+  })
+
+  it('returns the newest Sol model for openai', () => {
+    const models = [
+      model('gpt-6.3-astra', 'openai'),
+      model('gpt-6.2-sol', 'openai'),
+      model('gpt-6-sol', 'openai'),
+    ]
+    expect(findDefaultModel(models, 'openai')!.id).toBe('gpt-6.2-sol')
   })
 
   it('falls back to the first model when no preferred match exists', () => {

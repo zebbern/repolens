@@ -41,8 +41,6 @@ describe('findDefaultModel', () => {
     })
 
     it('uses .includes() matching (substring, not exact)', () => {
-      // The preferred substring is 'claude-sonnet-4-6', the model id
-      // is 'claude-sonnet-4-6-20250514' — match via includes()
       const result = findDefaultModel(anthropicModels, 'anthropic')
       expect(result!.id).toContain(DEFAULT_MODELS.anthropic!)
     })
@@ -55,23 +53,23 @@ describe('findDefaultModel', () => {
   describe('google provider', () => {
     const googleModels: ProviderModel[] = [
       model('gemini-1.5-flash', 'google'),
-      model('gemini-2.5-pro-preview', 'google'),
+      model('gemini-4-neon-preview', 'google'),
       model('gemini-1.5-pro', 'google'),
     ]
 
     it('returns the model matching the preferred substring for Google', () => {
       const result = findDefaultModel(googleModels, 'google')
       expect(result).not.toBeNull()
-      expect(result!.id).toBe('gemini-2.5-pro-preview')
+      expect(result!.id).toBe('gemini-4-neon-preview')
     })
   })
 
   // -----------------------------------------------------------------------
-  // Providers without preferred defaults (OpenAI, OpenRouter)
+  // First model when nothing is preferred
   // -----------------------------------------------------------------------
 
-  describe('providers without preferred defaults', () => {
-    it('returns the first model for OpenAI (no preferred substring)', () => {
+  describe('when no preferred model is listed', () => {
+    it('returns the first model for OpenAI', () => {
       const openaiModels: ProviderModel[] = [
         model('gpt-4o', 'openai'),
         model('gpt-4-turbo', 'openai'),
@@ -103,7 +101,7 @@ describe('findDefaultModel', () => {
         model('claude-3-opus-20240229', 'anthropic'),
         model('claude-3-haiku-20240307', 'anthropic'),
       ]
-      // Neither id includes 'claude-sonnet-4-6'
+      // Neither id includes 'claude-sonnet'
       const result = findDefaultModel(models, 'anthropic')
       expect(result).not.toBeNull()
       expect(result!.id).toBe('claude-3-opus-20240229')
@@ -114,7 +112,7 @@ describe('findDefaultModel', () => {
         model('gemini-1.5-flash', 'google'),
         model('gemini-1.5-pro', 'google'),
       ]
-      // Neither id includes 'gemini-2.5-pro'
+      // Neither id includes 'gemini-4-neon'
       const result = findDefaultModel(models, 'google')
       expect(result).not.toBeNull()
       expect(result!.id).toBe('gemini-1.5-flash')

@@ -101,6 +101,7 @@ vi.mock('@/lib/ai/structural-index', () => ({
 
 vi.mock('@/lib/ai/providers', () => ({
   getMaxIndexBytesForModel: vi.fn(() => 50_000),
+  getModelContextWindow: vi.fn(() => 200_000),
 }))
 
 vi.mock('@/lib/ai/tool-call-handler', () => ({
@@ -194,6 +195,7 @@ describe('repository-scoped AI provider state', () => {
     const transport = harness.transports.find(item => item.api === '/api/docs/generate')
     const request = await transport?.prepareSendMessagesRequest({ messages: [] })
     expect(request?.body.targetFile).toBeNull()
+    expect(request?.body.contextWindow).toBe(200_000)
     expect(request?.body.activeSkills).toEqual(['security-review'])
 
     act(() => result.current.chat.sendMessage({ text: 'new repository question' }))
@@ -266,6 +268,7 @@ describe('repository-scoped AI provider state', () => {
     expect(request?.body).toMatchObject({
       fromRef: '',
       toRef: '',
+      contextWindow: 200_000,
       activeSkills: ['release-notes'],
     })
     expect(request?.body.commitData).toBeUndefined()

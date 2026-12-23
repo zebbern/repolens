@@ -100,57 +100,6 @@ describe('buildPrepareStep', () => {
 
     expect(result).toEqual({ messages: compactedMessages, activeTools: CORE_TOOLS })
   })
-
-  it('caches compactors by maxSteps-model key', () => {
-    const prepareStep = buildPrepareStep()
-    const ctx = makeContext({ model: 'cache-test-model', maxSteps: 30 })
-
-    // First call creates compactor
-    prepareStep({ stepNumber: 1, messages: MESSAGES, experimental_context: ctx })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(1)
-
-    // Second call with same key reuses compactor
-    prepareStep({ stepNumber: 2, messages: MESSAGES, experimental_context: ctx })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(1)
-  })
-
-  it('creates new compactor for different cache key', () => {
-    const prepareStep = buildPrepareStep()
-
-    // Call with one model
-    prepareStep({
-      stepNumber: 1,
-      messages: MESSAGES,
-      experimental_context: makeContext({ model: 'new-key-model-a', maxSteps: 25 }),
-    })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(1)
-
-    // Call with different model => different key
-    prepareStep({
-      stepNumber: 1,
-      messages: MESSAGES,
-      experimental_context: makeContext({ model: 'new-key-model-b', maxSteps: 25 }),
-    })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(2)
-  })
-
-  it('creates new compactor for different maxSteps', () => {
-    const prepareStep = buildPrepareStep()
-
-    prepareStep({
-      stepNumber: 1,
-      messages: MESSAGES,
-      experimental_context: makeContext({ model: 'steps-key-model', maxSteps: 40 }),
-    })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(1)
-
-    prepareStep({
-      stepNumber: 1,
-      messages: MESSAGES,
-      experimental_context: makeContext({ model: 'steps-key-model', maxSteps: 60 }),
-    })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(2)
-  })
 })
 
 describe('progressive tool disclosure', () => {

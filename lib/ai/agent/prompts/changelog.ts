@@ -1,4 +1,3 @@
-import { getModelContextWindow } from '@/lib/ai/providers'
 import type { ChangelogType } from '@/lib/changelog/types'
 import {
   mermaidRulesSectionRaw,
@@ -11,7 +10,7 @@ import {
 export interface ChangelogPromptOptions {
   changelogType: ChangelogType
   stepBudget: number
-  model: string
+  contextWindow: number
   selectedSkillCount?: number
 }
 
@@ -129,7 +128,7 @@ Use EXACTLY these section headings (omit empty sections):
  * Extracted from `app/api/changelog/generate/route.ts` — must remain functionally identical.
  */
 export function buildChangelogPrompt(opts: ChangelogPromptOptions): string {
-  const { changelogType, stepBudget, model, selectedSkillCount } = opts
+  const { changelogType, stepBudget, contextWindow, selectedSkillCount } = opts
 
   let systemPrompt = CHANGELOG_BASE_PROMPTS[changelogType] || CHANGELOG_BASE_PROMPTS['custom']
 
@@ -157,7 +156,7 @@ You have up to ${stepBudget} tool-call rounds. Plan efficiently:
 - Your final response should be the complete changelog in markdown
 
 ## Model Context
-Your context window is approximately ${getModelContextWindow(model).toLocaleString()} tokens. The structural index has been sized accordingly.`
+Your context window is approximately ${contextWindow.toLocaleString()} tokens. The structural index has been sized accordingly.`
 
   systemPrompt += `\n\n${untrustedDataPolicySection()}`
   systemPrompt += `\n\n${skillDiscoverySection(selectedSkillCount)}`

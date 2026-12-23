@@ -74,6 +74,21 @@ describe('resolveRepoTree', () => {
       expect(result.tree.map(item => item.path)).toEqual(['src', 'src/a.ts', 'src/b.ts'])
     })
 
+    // A partial tree without a passing cause is shared through the CDN for minutes.
+    it('reports that failure when the tree stays partial, because the next try may succeed', async () => {
+      const fetchWholeTree = async () => { throw new Error('Git is down') }
+      await expect(resolveRepoTree('main', folders(), { fetchWholeTree, maxRequests: 3 })).resolves.toMatchObject({
+        status: 'partial', reasons: ['request-budget-exceeded', 'fetch-failed'],
+      })
+    })
+
+    it('does not call a commit that is too large a passing failure', async () => {
+      const fetchWholeTree = async () => { throw new ResponseBodyTooLargeError(1) }
+      await expect(resolveRepoTree('main', folders(), { fetchWholeTree, maxRequests: 3 })).resolves.toMatchObject({
+        status: 'partial', reasons: ['request-budget-exceeded'],
+      })
+    })
+
     it('does not ask for the whole commit when the listing is complete', async () => {
       const fetchWholeTree = vi.fn()
       await resolveRepoTree('main', vi.fn().mockResolvedValue(tree(SHA, [blob('a')])), { fetchWholeTree })

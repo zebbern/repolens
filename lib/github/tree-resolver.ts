@@ -11,7 +11,7 @@ export const TREE_RESOLUTION_MAX_REQUESTS = 32
 export const TREE_RESOLUTION_TIMEOUT_MS = 25_000
 /**
  * GitHub truncates a recursive listing itself, at about 22 MB for `torvalds/linux`. A larger one is
- * abandoned and read folder by folder, which costs one request per folder instead of one in total.
+ * abandoned and treated like a truncated one.
  */
 export const TREE_RESOLUTION_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 export const TREE_RESOLUTION_MAX_TOTAL_RESPONSE_BYTES = 96 * 1024 * 1024
@@ -28,9 +28,15 @@ export interface TreeFetchRequest {
   signal: AbortSignal
 }
 
-export type TreeFetchResult = RepoTree | { tree: RepoTree; bytes: number }
+/** A tree, and how many bytes the response with it had. */
+export interface BoundedTree {
+  tree: RepoTree
+  bytes: number
+}
 
-function isBoundedTreeResult(value: TreeFetchResult): value is { tree: RepoTree; bytes: number } {
+export type TreeFetchResult = RepoTree | BoundedTree
+
+function isBoundedTreeResult(value: TreeFetchResult): value is BoundedTree {
   return 'bytes' in value && !Array.isArray(value.tree)
 }
 
@@ -116,6 +122,8 @@ export async function resolveRepoTree(
   let totalResponseBytes = 0
   let normalizedOutputBytes = 0
   let limitHit = false
+  /** The whole commit could not be listed, but the next try may succeed. */
+  let wholeTreeFailed = false
   const activeControllers = new Set<AbortController>()
   const rejectLimitWaiters = new Set<() => void>()
   const normalizedEntryBytes = new Map<string, number>()
@@ -175,12 +183,12 @@ export async function resolveRepoTree(
     }
   }
 
-  /** With `isOptional`, a failure is not reported, because the caller has another way to get the entries. */
+  /** With `onFailure`, a failure is passed on and not reported, because the caller has another way to get the entries. */
   const request = async (
     sha: string,
     path: string,
     fetchEntries: (signal: AbortSignal) => Promise<TreeFetchResult>,
-    isOptional = false,
+    onFailure?: (error: unknown) => void,
   ): Promise<TreeRequestResult | null> => {
     if (options.signal?.aborted) throw abortError(options.signal)
     if (limitHit) return null
@@ -245,7 +253,11 @@ export async function resolveRepoTree(
       return bytes > maxResponseBytes ? acceptOversized() : accept(tree, bytes)
     } catch (error) {
       if (error === callerAbortMarker || options.signal?.aborted) throw abortError(options.signal!)
-      if (error === limitMarker || limitHit || isOptional) return null
+      if (error === limitMarker || limitHit) return null
+      if (onFailure) {
+        onFailure(error)
+        return null
+      }
       if (error === deadlineMarker || now() >= deadline) {
         addFailure(path, 'time-budget-exceeded', `Tree resolution exceeded ${timeoutMs}ms`)
       } else if (error instanceof Error && error.name === 'ResponseBodyTooLargeError') {
@@ -262,21 +274,34 @@ export async function resolveRepoTree(
     }
   }
 
-  const requestFolder = (sha: string, recursive: boolean, path: string) =>
+  const requestTree = (sha: string, recursive: boolean, path: string) =>
     request(sha, path, signal => fetchTree({ sha, recursive, signal }))
 
-  const partialResult = (): ResolvedRepoTree => ({
-    status: 'partial',
+  const sortedEntries = () => [...entries.values()].sort((a, b) => a.path.localeCompare(b.path))
+
+  const completeResult = (): ResolvedRepoTree => ({
+    status: 'complete',
     sha: resolvedSha,
-    tree: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)),
-    truncated: true,
-    reasons: [...reasons],
-    failureDetails,
-    failedSubtrees: [...failedSubtrees].sort(),
+    tree: sortedEntries(),
+    truncated: false,
     requestCount,
   })
 
-  const initialResult = await requestFolder(rootSha, true, '.')
+  const partialResult = (): ResolvedRepoTree => {
+    if (wholeTreeFailed) addFailure('.', 'fetch-failed', 'The whole commit could not be listed with one request')
+    return {
+      status: 'partial',
+      sha: resolvedSha,
+      tree: sortedEntries(),
+      truncated: true,
+      reasons: [...reasons],
+      failureDetails,
+      failedSubtrees: [...failedSubtrees].sort(),
+      requestCount,
+    }
+  }
+
+  const initialResult = await requestTree(rootSha, true, '.')
   if (!initialResult) {
     failedSubtrees.add('.')
     return partialResult()
@@ -289,35 +314,22 @@ export async function resolveRepoTree(
     failedSubtrees.add('.')
     return partialResult()
   }
-  if (!initial.truncated && !limitHit) {
-    return {
-      status: 'complete',
-      sha: initial.sha,
-      tree: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)),
-      truncated: false,
-      requestCount,
-    }
-  }
+  if (!initial.truncated && !limitHit) return completeResult()
 
   const { fetchWholeTree } = options
   if (fetchWholeTree && FULL_SHA_RE.test(initial.sha)) {
-    const wholeResult = await request(initial.sha, '.', signal => fetchWholeTree({ sha: initial.sha, signal }), true)
+    const wholeResult = await request(initial.sha, '.', signal => fetchWholeTree({ sha: initial.sha, signal }), (error) => {
+      wholeTreeFailed = !(error instanceof Error && error.name === 'ResponseBodyTooLargeError')
+    })
     if (wholeResult && !wholeResult.late && !wholeResult.tree.truncated) {
       // The listing that was cut off still knows the sizes of the files it reached.
       const sizes = new Map(initial.tree.map(item => [item.sha, item.size]))
       merge({ ...wholeResult.tree, tree: wholeResult.tree.tree.map(item => ({ ...item, size: sizes.get(item.sha) })) })
-      if (limitHit) return partialResult()
-      return {
-        status: 'complete',
-        sha: initial.sha,
-        tree: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)),
-        truncated: false,
-        requestCount,
-      }
+      return limitHit ? partialResult() : completeResult()
     }
   }
 
-  const shallowRootResult = limitHit ? null : await requestFolder(initial.sha, false, '.')
+  const shallowRootResult = limitHit ? null : await requestTree(initial.sha, false, '.')
   if (!shallowRootResult) {
     failedSubtrees.add('.')
   } else {
@@ -342,7 +354,7 @@ export async function resolveRepoTree(
       const batch = queue.splice(0, TREE_RESOLUTION_CONCURRENCY)
       await Promise.all(batch.map(async (task) => {
         if (limitHit) return
-        const recursiveResult = await requestFolder(task.sha, true, task.prefix)
+        const recursiveResult = await requestTree(task.sha, true, task.prefix)
         if (!recursiveResult) {
           failedSubtrees.add(task.prefix)
           return
@@ -356,7 +368,7 @@ export async function resolveRepoTree(
         }
         if (!recursiveTree.truncated) return
 
-        const shallowResult = limitHit ? null : await requestFolder(task.sha, false, task.prefix)
+        const shallowResult = limitHit ? null : await requestTree(task.sha, false, task.prefix)
         if (!shallowResult) {
           failedSubtrees.add(task.prefix)
           return
@@ -381,15 +393,6 @@ export async function resolveRepoTree(
     }
   }
 
-  const sortedTree = [...entries.values()].sort((a, b) => a.path.localeCompare(b.path))
-  if (!limitHit && failedSubtrees.size === 0 && reasons.size === 0) {
-    return {
-      status: 'complete',
-      sha: resolvedSha,
-      tree: sortedTree,
-      truncated: false,
-      requestCount,
-    }
-  }
-  return partialResult()
+  const isComplete = !limitHit && failedSubtrees.size === 0 && reasons.size === 0
+  return isComplete ? completeResult() : partialResult()
 }

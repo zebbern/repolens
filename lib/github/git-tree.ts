@@ -1,4 +1,5 @@
 // Lists every file of a commit with one request to GitHub's Git server.
+// The request is repeated while GitHub does not answer, and the first answer is used.
 //
 // GitHub's API cuts a recursive listing off at 100,000 entries or 7 MB. Git has no such limit: this
 // asks for the commit and all of its folders but no file content, like
@@ -10,9 +11,10 @@ import { createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { inflateSync } from 'node:zlib'
 import { readBoundedBody } from '@/lib/api/json-body'
-import type { RepoTree, RepoTreeItem } from '@/types/repository'
+import type { RepoTreeItem } from '@/types/repository'
 import { fetchGitHub } from './request-signal'
 import {
+  type BoundedTree,
   TREE_RESOLUTION_MAX_ENTRIES,
   TREE_RESOLUTION_MAX_NORMALIZED_OUTPUT_BYTES,
   TREE_RESOLUTION_MAX_PATH_BYTES,
@@ -52,7 +54,7 @@ export async function fetchGitTree(
   repo: string,
   commitSha: string,
   options: GitTreeOptions = {},
-): Promise<{ tree: RepoTree; bytes: number }> {
+): Promise<BoundedTree> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/x-git-upload-pack-request',
     'Accept': 'application/x-git-upload-pack-result',
@@ -65,7 +67,7 @@ export async function fetchGitTree(
 
   const response = await fetchFirstAnswer(
     `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}.git/git-upload-pack`,
-    { method: 'POST', headers, body: fetchCommand(commitSha), redirect: 'error' },
+    { method: 'POST', headers, body: buildFetchCommand(commitSha), redirect: 'error' },
     options.signal,
   )
   if (!response.ok) {
@@ -108,7 +110,7 @@ function packetLine(text: string): string {
   return (text.length + 4).toString(16).padStart(4, '0') + text
 }
 
-function fetchCommand(commitSha: string): string {
+function buildFetchCommand(commitSha: string): string {
   return [
     packetLine('command=fetch'),
     packetLine('object-format=sha1'),
@@ -224,13 +226,16 @@ function inflate(input: Buffer, size: number): { data: Buffer; bytesRead: number
 
 function applyDelta(base: Buffer, delta: Buffer, reserve: (bytes: number) => void): Buffer {
   let offset = 0
+  const nextByte = () => {
+    if (offset >= delta.length) throw new Error('A Git delta ended early')
+    return delta[offset++]
+  }
   const readSize = () => {
     let size = 0
     let byte
     let factor = 1
     do {
-      if (offset >= delta.length) throw new Error('A Git delta ended early')
-      byte = delta[offset++]
+      byte = nextByte()
       size += (byte & 127) * factor
       factor *= 128
     } while (byte & 128)
@@ -240,22 +245,33 @@ function applyDelta(base: Buffer, delta: Buffer, reserve: (bytes: number) => voi
   const size = readSize()
   reserve(size)
 
-  const parts: Buffer[] = []
+  // Written in place: a list of pieces needs over 100 bytes for each, and a piece can be a single byte.
+  const data = Buffer.allocUnsafe(size)
+  let written = 0
+  const append = (source: Buffer, from: number, length: number) => {
+    if (from + length > source.length) throw new Error('A Git delta reads past the end of its source')
+    if (written + length > size) throw new Error('A Git delta has the wrong size')
+    // For a few bytes, a call to copy() takes longer than the loop.
+    if (length < 16) for (let i = 0; i < length; i++) data[written + i] = source[from + i]
+    else source.copy(data, written, from, from + length)
+    written += length
+  }
+
   while (offset < delta.length) {
-    const instruction = delta[offset++]
+    const instruction = nextByte()
     if (instruction & 128) {
       let from = 0
       let length = 0
-      for (let i = 0; i < 4; i++) if (instruction & (1 << i)) from += delta[offset++] * 256 ** i
-      for (let i = 0; i < 3; i++) if (instruction & (16 << i)) length += delta[offset++] * 256 ** i
-      parts.push(base.subarray(from, from + (length || 0x10000)))
+      for (let i = 0; i < 4; i++) if (instruction & (1 << i)) from += nextByte() * 256 ** i
+      for (let i = 0; i < 3; i++) if (instruction & (16 << i)) length += nextByte() * 256 ** i
+      append(base, from, length || 0x10000)
     } else {
-      parts.push(delta.subarray(offset, offset + instruction))
+      if (instruction === 0) throw new Error('A Git delta has an unknown instruction')
+      append(delta, offset, instruction)
       offset += instruction
     }
   }
-  const data = Buffer.concat(parts, size)
-  if (parts.reduce((total, part) => total + part.length, 0) !== size) throw new Error('A Git delta has the wrong size')
+  if (written !== size) throw new Error('A Git delta has the wrong size')
   return data
 }
 

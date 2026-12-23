@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto'
 import { deflateSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchGitTree, GIT_TREE_ATTEMPT_DELAYS_MS, GIT_TREE_MAX_UNPACKED_BYTES } from '../git-tree'
+import { fetchRepoTree } from '../fetcher'
+import { fetchGitTree, GIT_TREE_ATTEMPT_DELAYS_MS, GIT_TREE_MAX_UNPACKED_BYTES, GIT_TREE_TIMEOUT_MS } from '../git-tree'
 import { TREE_RESOLUTION_MAX_ENTRIES, TREE_RESOLUTION_MAX_PATH_BYTES } from '../tree-resolver'
 
 const sleep = vi.hoisted(() => vi.fn())
@@ -143,6 +144,93 @@ describe('fetchGitTree', () => {
     ])
   })
 
+  describe('a folder stored as a difference', () => {
+    const baseData = folderData([['100644', 'a.ts', BLOB_SHA]])
+    const base = packObject(TREE, baseData)
+
+    /** Answer with a commit whose root is `targetData`, stored as `instructions` applied to `base`. */
+    const respondWithDelta = (targetData: Buffer, instructions: Buffer) => {
+      const varint = (size: number) => {
+        const bytes = []
+        for (let rest = size; ; rest = Math.floor(rest / 128)) {
+          bytes.push(rest % 128 + (rest >= 128 ? 128 : 0))
+          if (rest < 128) return Buffer.from(bytes)
+        }
+      }
+      const delta = Buffer.concat([varint(baseData.length), varint(targetData.length), instructions])
+      const target: PackObject = {
+        sha: shaOf(TREE, targetData),
+        bytes: Buffer.concat([objectHeader(6, delta.length), Buffer.from([base.bytes.length]), deflateSync(delta)]),
+      }
+      const head = commit(target)
+      mockFetch.mockResolvedValue(answer(pack([head, base, target])))
+      return head.sha
+    }
+
+    // Keeping a reference per instruction took over 100 bytes for each byte of the folder, which
+    // ended the whole server process.
+    it('can consist of millions of tiny pieces', async () => {
+      const count = 185_000
+      const targetData = folderData(Array.from({ length: count }, (_, i): [string, string, string] =>
+        ['100644', String(i).padStart(200, '0'), BLOB_SHA]))
+      const instructions = Buffer.alloc(targetData.length * 2)
+      for (let i = 0; i < targetData.length; i++) {
+        instructions[i * 2] = 1
+        instructions[i * 2 + 1] = targetData[i]
+      }
+
+      const { tree } = await fetchGitTree('acme', 'repo', respondWithDelta(targetData, instructions))
+
+      expect(tree.tree).toHaveLength(count)
+      expect(tree.tree.at(-1)!.path).toBe(String(count - 1).padStart(200, '0'))
+    }, 30_000)
+
+    it.each<[string, number[]]>([
+      ['the reserved instruction', [0, 0b10010000, baseData.length]],
+      ['a copy from beyond the base', [0b10010001, 1, baseData.length]],
+      ['a copy that ends early', [0b10010001]],
+      ['an insert that ends early', [baseData.length, 1]],
+      ['more data than announced', [0b10010000, baseData.length, 1, 65]],
+      ['less data than announced', [0b10010000, baseData.length - 1]],
+    ])('is rejected when it has %s', async (_name, instructions) => {
+      const sha = respondWithDelta(baseData, Buffer.from(instructions))
+      await expect(fetchGitTree('acme', 'repo', sha)).rejects.toThrow('A Git delta')
+    })
+  })
+
+  describe('with a token', () => {
+    const TOKEN = 'secret-token'
+    const requestedHosts = () => mockFetch.mock.calls.map(([url]) => new URL(String(url)).host)
+
+    it('never follows a redirect, which could pass the token on', async () => {
+      const root = folder(['100644', 'a.ts', BLOB_SHA])
+      const head = commit(root)
+      mockFetch.mockResolvedValue(answer(pack([head, root])))
+      await fetchGitTree('acme', 'repo', head.sha, { token: TOKEN })
+      expect(mockFetch.mock.calls[0][1]!.redirect).toBe('error')
+    })
+
+    it.each<[string, () => Promise<Response>]>([
+      ['refuses', async () => new Response('Bad credentials', { status: 401 })],
+      ['cannot be reached', async () => { throw new TypeError('fetch failed') }],
+    ])('keeps it out of the log when the Git server %s', async (_name, respond) => {
+      const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      sleep.mockRejectedValue(new Error('No other request'))
+      mockFetch.mockImplementation(async url => String(url).startsWith('https://github.com/')
+        ? respond()
+        : Response.json({ sha: 'a'.repeat(40), tree: [], truncated: String(url).includes('recursive') }))
+
+      await fetchRepoTree('acme', 'repo', 'main', { token: TOKEN, fetchGitTree })
+
+      expect(log).toHaveBeenCalledTimes(1)
+      const logged = log.mock.calls[0].map(value => value instanceof Error ? `${value.stack}` : String(value)).join(' ')
+      expect(logged).not.toContain(TOKEN)
+      expect(logged).not.toContain(btoa(`x-access-token:${TOKEN}`))
+      expect(new Set(requestedHosts())).toEqual(new Set(['api.github.com', 'github.com']))
+      log.mockRestore()
+    })
+  })
+
   it('follows an annotated tag to its commit', async () => {
     const root = folder(['100644', 'a.ts', BLOB_SHA])
     const head = commit(root)
@@ -230,6 +318,22 @@ describe('fetchGitTree', () => {
       mockFetch.mockResolvedValue(answer(pack([head, root])))
       await paths(head.sha)
       expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('gives up in time to read the tree folder by folder', async () => {
+      const timer = new AbortController()
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timer.signal)
+      sleep.mockResolvedValue(undefined)
+      mockFetch.mockImplementation((_url, init) => hang(init))
+
+      const result = fetchGitTree('acme', 'repo', head.sha)
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(GIT_TREE_ATTEMPT_DELAYS_MS.length))
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(GIT_TREE_TIMEOUT_MS)
+      timer.abort(new DOMException('Timed out', 'TimeoutError'))
+
+      await expect(result).rejects.toMatchObject({ name: 'TimeoutError' })
+      expect(signals().every(signal => signal.aborted)).toBe(true)
+      timeout.mockRestore()
     })
 
     it('stops all requests when the caller gives up', async () => {

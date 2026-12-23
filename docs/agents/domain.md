@@ -11,7 +11,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 ## File structure
 
-This is a single-context repo:
+This is a single-context repo. The layout, with example ADR names:
 
 ```
 /
@@ -19,7 +19,7 @@ This is a single-context repo:
 ├── docs/adr/
 │   ├── 0001-event-sourced-orders.md
 │   └── 0002-postgres-for-write-model.md
-└── src/
+└── lib/
 ```
 
 ## Use the glossary's vocabulary

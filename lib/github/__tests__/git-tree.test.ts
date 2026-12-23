@@ -262,8 +262,10 @@ describe('fetchGitTree', () => {
 
     it('an object that would take too much memory, before it is unpacked', async () => {
       const huge = { sha: '', bytes: Buffer.concat([objectHeader(TREE, GIT_TREE_MAX_UNPACKED_BYTES + 1), deflateSync('')]) }
-      mockFetch.mockResolvedValue(answer(pack([huge])))
+      mockFetch.mockImplementation(async () => answer(pack([huge])))
       await expect(fetchGitTree('acme', 'repo', head.sha)).rejects.toThrow('too large')
+      // The resolver goes by this name: asking again would not help.
+      await expect(fetchGitTree('acme', 'repo', head.sha)).rejects.toMatchObject({ name: 'ResponseBodyTooLargeError' })
     })
   })
 

@@ -3,8 +3,8 @@ import { apiError } from './error'
 export const MAX_API_KEY_REQUEST_BODY_BYTES = 4 * 1024
 
 export class ResponseBodyTooLargeError extends Error {
-  constructor(public readonly maxBytes: number) {
-    super(`Response body exceeds ${maxBytes} bytes`)
+  constructor(public readonly maxBytes: number, message = `Response body exceeds ${maxBytes} bytes`) {
+    super(message)
     this.name = 'ResponseBodyTooLargeError'
   }
 }

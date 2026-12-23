@@ -79,6 +79,8 @@ describe('resolveRepoTree', () => {
       const fetchWholeTree = async () => { throw new Error('Git is down') }
       await expect(resolveRepoTree('main', folders(), { fetchWholeTree, maxRequests: 3 })).resolves.toMatchObject({
         status: 'partial', reasons: ['request-budget-exceeded', 'fetch-failed'],
+        // The page shows a detail when there are no files, and the folder that is missing says more.
+        failureDetails: [{ path: 'src', reason: 'request-budget-exceeded' }],
       })
     })
 

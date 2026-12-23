@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { inflateSync } from 'node:zlib'
-import { readBoundedBody } from '@/lib/api/json-body'
+import { readBoundedBody, ResponseBodyTooLargeError } from '@/lib/api/json-body'
 import type { RepoTreeItem } from '@/types/repository'
 import { fetchGitHub } from './request-signal'
 import {
@@ -166,7 +166,9 @@ function readPack(pack: Buffer): Map<string, GitObject> {
   let unpackedBytes = 0
   const reserve = (bytes: number) => {
     unpackedBytes += bytes
-    if (unpackedBytes > GIT_TREE_MAX_UNPACKED_BYTES) throw new Error('The unpacked Git tree is too large')
+    if (unpackedBytes > GIT_TREE_MAX_UNPACKED_BYTES) {
+      throw new ResponseBodyTooLargeError(GIT_TREE_MAX_UNPACKED_BYTES, 'The unpacked Git tree is too large')
+    }
   }
 
   let offset = 12

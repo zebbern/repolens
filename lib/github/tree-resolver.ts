@@ -288,7 +288,8 @@ export async function resolveRepoTree(
   })
 
   const partialResult = (): ResolvedRepoTree => {
-    if (wholeTreeFailed) addFailure('.', 'fetch-failed', 'The whole commit could not be listed with one request')
+    // Without a detail: those name the folders that are missing, and why.
+    if (wholeTreeFailed) reasons.add('fetch-failed')
     return {
       status: 'partial',
       sha: resolvedSha,

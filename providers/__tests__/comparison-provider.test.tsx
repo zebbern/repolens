@@ -209,6 +209,22 @@ describe('ComparisonProvider', () => {
     expect(ctx!.repos.size).toBe(1)
   })
 
+  it('shows why a tree without any file could not be loaded', async () => {
+    const { fetchTreeViaProxy } = await import('@/lib/github/client')
+    vi.mocked(fetchTreeViaProxy).mockResolvedValueOnce({
+      status: 'partial', sha: 'main', tree: [], truncated: true, requestCount: 2, reasons: ['limit-exceeded'],
+      failureDetails: [{ path: '.', reason: 'limit-exceeded', message: 'byte budget' }], failedSubtrees: ['.'],
+    })
+    let ctx: ReturnType<typeof useComparison> | null = null
+    render(<ComparisonProvider><TestConsumer onContext={(c) => { ctx = c }} /></ComparisonProvider>)
+
+    await act(async () => { await ctx!.addRepo('https://github.com/test/repo') })
+
+    expect(ctx!.repos.get('test/repo')).toMatchObject({
+      status: 'error', error: 'This repository has too many files to list.',
+    })
+  })
+
   it('does not resurrect a removed in-flight repository after a late response', async () => {
     let resolve!: (value: GitHubRepo) => void
     const deferred = new Promise<GitHubRepo>(done => { resolve = done })

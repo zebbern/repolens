@@ -414,6 +414,21 @@ describe('PreviewPanel', () => {
       expect(clearUrlState).not.toHaveBeenCalled()
     })
 
+    it('shows why the files of a connected repository could not be listed', async () => {
+      mockConnectedRepository()
+      mockUseRepository.mockReturnValue({
+        ...mockUseRepository(),
+        codeIndex: { totalFiles: 0, files: new Map() },
+        loadingStage: 'idle',
+        error: 'This repository has too many files to list.',
+      } as never)
+      render(<PreviewPanel />)
+      await act(async () => {})
+      const heading = screen.getByRole('heading', { name: 'Repository content could not be loaded' })
+      expect(heading.closest('[role="alert"]')).toHaveTextContent('This repository has too many files to list.')
+      expect(screen.queryByTestId('loading-progress')).not.toBeInTheDocument()
+    })
+
     it('shows progress instead of an empty state while a link loads', async () => {
       vi.mocked(parseShareableUrl).mockReturnValue({ repoUrl: 'https://github.com/owner/repo/pull/1' })
       mockLinkedView.mockReturnValue({ view: 'pr-review', pullNumber: 1 })

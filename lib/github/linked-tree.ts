@@ -24,10 +24,15 @@ export interface LinkedTree {
   isRefMissing?: boolean
 }
 
-/** Why the tree could not be loaded at all, or undefined when it has files. */
+/** Why no file of the tree could be loaded, or undefined when there are files to show. */
 function getTreeError(tree: ResolvedRepoTree): string | undefined {
-  if (tree.status !== 'partial' || tree.tree.length > 0) return undefined
-  return tree.failureDetails.find(detail => detail.path === '.')?.message
+  if (tree.status !== 'partial' || tree.tree.some(item => item.type !== 'tree')) return undefined
+  const failure = tree.failureDetails.find(detail => detail.path === '.') ?? tree.failureDetails[0]
+  switch (failure?.reason) {
+    case 'fetch-failed': return failure.message
+    case 'time-budget-exceeded': return 'GitHub took too long to list the files of this repository. Please try again.'
+    default: return 'This repository has too many files to list.'
+  }
 }
 
 /** Whether a link names a ref other than the default branch. */
@@ -43,6 +48,8 @@ export function hasLinkedRef(link: Pick<ParsedGitHubUrl, 'refSegments'>, default
  *
  * `feat/login/src/app.ts` can be branch `feat` or branch `feat/login`. Git does not allow
  * a repository to have both branches, so the shortest ref that exists is the linked one.
+ *
+ * Throws the reason when no file could be loaded, so that it is not shown as an empty repository.
  */
 export async function fetchLinkedTree(
   link: Pick<ParsedGitHubUrl, 'refSegments' | 'isFile'>,
@@ -50,10 +57,16 @@ export async function fetchLinkedTree(
   fetchTree: (ref: string) => Promise<ResolvedRepoTree>,
 ): Promise<LinkedTree> {
   const segments = link.refSegments ?? []
+  const fetchDefaultTree = async () => {
+    const tree = await fetchTree(defaultBranch)
+    const error = getTreeError(tree)
+    if (error !== undefined) throw new Error(error)
+    return tree
+  }
 
   if (!hasLinkedRef(link, defaultBranch)) {
     const refLength = segments[0] === 'HEAD' ? 1 : defaultBranch.split('/').length
-    return { tree: await fetchTree(defaultBranch), path: segments.slice(refLength).join('/') || undefined }
+    return { tree: await fetchDefaultTree(), path: segments.slice(refLength).join('/') || undefined }
   }
 
   const longest = Math.min(MAX_REF_SEGMENTS, link.isFile ? segments.length - 1 : segments.length)
@@ -66,5 +79,5 @@ export async function fetchLinkedTree(
     if (error !== TREE_NOT_FOUND) throw new Error(error)
   }
 
-  return { tree: await fetchTree(defaultBranch), isRefMissing: true }
+  return { tree: await fetchDefaultTree(), isRefMissing: true }
 }

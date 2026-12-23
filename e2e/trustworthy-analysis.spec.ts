@@ -392,6 +392,22 @@ test.describe('deterministic trustworthy-analysis flows', () => {
     await expect(page.getByText('vendor', { exact: true })).toBeVisible()
   })
 
+  test('says why no file could be listed instead of reporting a ready repository', async ({ page }, testInfo) => {
+    const fixture = await connectFixture(page, testInfo, 'unlistedTree')
+    const failure = page.getByRole('alert').filter({ hasText: 'Repository content could not be loaded' })
+    await expect(failure).toContainText('This repository has too many files to list.')
+    await expect(page.getByText(/Repository ready!|^Ready!$/)).toHaveCount(0)
+
+    await openTab(page, 'Code')
+    await expect(failure).toContainText('This repository has too many files to list.')
+
+    await page.goto(`/compare?repo=${fixture.owner}/${fixture.repo}`)
+    const loaded = page.getByRole('list', { name: 'Loaded repositories' })
+    await expect(loaded.getByText('Error', { exact: true })).toBeVisible()
+    await expect(page.getByText(/This repository has too many files to list\./).first()).toBeVisible()
+    expect(fixture.requestedRefs, 'nothing may be downloaded without a file list').toEqual([])
+  })
+
   test('surfaces failed file loading without claiming complete coverage', async ({ page }, testInfo) => {
     await connectFixture(page, testInfo, 'fileFailure')
     await expect(page.getByText('Partial coverage — results may omit files.', { exact: true })).toBeVisible()

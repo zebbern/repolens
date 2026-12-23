@@ -5,6 +5,7 @@ export type GitHubFixtureScenario =
   | 'complete'
   | 'dependencies'
   | 'truncatedTree'
+  | 'unlistedTree'
   | 'fileFailure'
   | 'linkedBranch'
   | 'analysisFailures'
@@ -176,15 +177,16 @@ function treeResponse(scenario: GitHubFixtureScenario, files: Record<string, str
   }
 }
 
-function missingTreeResponse() {
+/** A tree of which nothing could be loaded. */
+function failedTreeResponse(reason: string, message: string) {
   return {
     status: 'partial',
     sha: '',
-    truncated: false,
+    truncated: true,
     requestCount: 1,
     tree: [],
-    reasons: ['fetch-failed'],
-    failureDetails: [{ path: '.', reason: 'fetch-failed', message: 'Repository tree not found.' }],
+    reasons: [reason],
+    failureDetails: [{ path: '.', reason, message }],
     failedSubtrees: ['.'],
   }
 }
@@ -317,9 +319,15 @@ export async function installGitHubRepositoryFixture(
     }
 
     if (path === '/api/github/tree' && request.method() === 'GET') {
+      if (scenario === 'unlistedTree') {
+        await route.fulfill(json(failedTreeResponse('limit-exceeded', 'Tree response byte budget was exhausted')))
+        return
+      }
       const isKnownRef = scenario !== 'linkedBranch'
         || ['main', LINKED_BRANCH].includes(url.searchParams.get('sha') ?? '')
-      await route.fulfill(json(isKnownRef ? treeResponse(scenario, files) : missingTreeResponse()))
+      await route.fulfill(json(isKnownRef
+        ? treeResponse(scenario, files)
+        : failedTreeResponse('fetch-failed', 'Repository tree not found.')))
       return
     }
 

@@ -300,6 +300,8 @@ export function PreviewPanel({ className }: { className?: string }) {
                     title="No supported files found"
                     description="Repository metadata is available, but RepoLens found no supported source files to summarize."
                   />
+                ) : repoError ? (
+                  <RepositoryTerminalState title="Repository content could not be loaded" description={repoError} isError />
                 ) : null}
               </div>
             </div>

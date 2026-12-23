@@ -18,6 +18,7 @@ import type {
 } from "@/types/comparison"
 import { MAX_COMPARISON_REPOS } from "@/types/comparison"
 import { parseGitHubUrl } from "@/lib/github/parser"
+import { fetchLinkedTree } from "@/lib/github/linked-tree"
 import { fetchRepoViaProxy, fetchTreeViaProxy, fetchFileViaProxy } from "@/lib/github/client"
 import { buildFileTree } from "@/lib/github/fetcher"
 import { flattenFiles } from "@/lib/code/code-index"
@@ -141,7 +142,9 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
       if (current) indexing.set(id, { ...current, repo: repoData, status: "indexing", error: undefined })
       commitRepos(indexing)
 
-      const tree = await fetchTreeViaProxy(repoData.owner, repoData.name, repoData.defaultBranch, { signal })
+      const { tree } = await fetchLinkedTree({}, repoData.defaultBranch, ref => (
+        fetchTreeViaProxy(repoData.owner, repoData.name, ref, { signal })
+      ))
       if (!isCurrent()) return false
       const fileTree = buildFileTree(tree)
       const coverage = createRepositoryCoverage(tree, repoData.size)

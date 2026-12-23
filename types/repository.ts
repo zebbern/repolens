@@ -69,7 +69,6 @@ export interface RepoTreeItem {
   type: 'blob' | 'tree' | 'commit'
   sha: string
   size?: number
-  url?: string
 }
 
 export interface RepositoryCoverage {

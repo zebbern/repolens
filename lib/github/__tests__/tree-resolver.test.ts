@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { RepoTree } from '@/types/repository'
 import { resolveRepoTree } from '../tree-resolver'
 import { GitHubError } from '../errors'
+import { ResponseBodyTooLargeError } from '@/lib/api/json-body'
 
 const blob = (path: string, sha = path): RepoTree['tree'][number] => ({ path, sha, mode: '100644', type: 'blob', size: 1 })
 const dir = (path: string, sha = path): RepoTree['tree'][number] => ({ path, sha, mode: '040000', type: 'tree' })
@@ -33,6 +34,84 @@ describe('resolveRepoTree', () => {
       'docs', 'docs/readme.md', 'src', 'src/a.ts', 'src/deep', 'src/deep/b.ts',
     ])
     expect(fetchTree).not.toHaveBeenCalledWith(expect.objectContaining({ sha: 'docs', recursive: false }))
+  })
+
+  describe('when the recursive root is too large to read', () => {
+    const LIMIT = 100
+    type Fetched = { tree: RepoTree; bytes: number }
+    /** Folders `docs` and `src` next to a file, by SHA. The root has no readable recursive listing. */
+    const readFolders = (sha: string, recursive: boolean): Fetched => {
+      if (sha === 'main' && !recursive) {
+        return { tree: tree('root-sha', [blob('readme.md'), dir('docs'), dir('src')]), bytes: 10 }
+      }
+      if (sha === 'docs' && recursive) return { tree: tree('docs', [blob('guide.md')]), bytes: 10 }
+      if (sha === 'src' && recursive) return { tree: tree('src', [blob('a.ts')]), bytes: 10 }
+      throw new Error(`unexpected ${sha} ${recursive}`)
+    }
+
+    it.each<[string, () => Fetched]>([
+      ['the reader gives up', () => { throw new ResponseBodyTooLargeError(LIMIT) }],
+      ['the size is known afterwards', () => ({ tree: tree('root-sha', [blob('ignored.ts')]), bytes: LIMIT + 1 })],
+    ])('reads it folder by folder when %s', async (_name, readRoot) => {
+      const fetchTree = vi.fn(async ({ sha, recursive }: { sha: string; recursive: boolean }) => (
+        sha === 'main' && recursive ? readRoot() : readFolders(sha, recursive)
+      ))
+
+      const result = await resolveRepoTree('main', fetchTree, { maxResponseBytes: LIMIT })
+
+      // The refused request counts, because the rate limit of the route charges `requestCount`.
+      expect(result).toMatchObject({ status: 'complete', sha: 'root-sha', truncated: false, requestCount: 4 })
+      expect(fetchTree).toHaveBeenCalledTimes(4)
+      expect(result.tree.map(item => item.path)).toEqual(['docs', 'docs/guide.md', 'readme.md', 'src', 'src/a.ts'])
+    })
+
+    it('splits a folder that is too large as well', async () => {
+      const fetchTree = vi.fn(async ({ sha, recursive }: { sha: string; recursive: boolean }) => {
+        if ((sha === 'main' || sha === 'src') && recursive) throw new ResponseBodyTooLargeError(LIMIT)
+        if (sha === 'src') return { tree: tree('src', [blob('a.ts'), dir('deep')]), bytes: 10 }
+        if (sha === 'deep') return { tree: tree('deep', [blob('b.ts')]), bytes: 10 }
+        return readFolders(sha, recursive)
+      })
+
+      const result = await resolveRepoTree('main', fetchTree, { maxResponseBytes: LIMIT })
+
+      expect(result).toMatchObject({ status: 'complete', requestCount: 6 })
+      expect(result.tree.map(item => item.path)).toEqual(expect.arrayContaining(['src/a.ts', 'src/deep/b.ts']))
+    })
+
+    it('charges what was read of it to the byte budget', async () => {
+      const fetchTree = vi.fn(async ({ sha, recursive }: { sha: string; recursive: boolean }) => {
+        if (sha === 'main' && recursive) throw new ResponseBodyTooLargeError(LIMIT)
+        return readFolders(sha, recursive)
+      })
+
+      const result = await resolveRepoTree('main', fetchTree, {
+        maxResponseBytes: LIMIT,
+        maxTotalResponseBytes: LIMIT + 5,
+      })
+
+      expect(result).toMatchObject({ status: 'partial', reasons: ['limit-exceeded'], tree: [], requestCount: 2 })
+    })
+
+    it('keeps the request budget', async () => {
+      const fetchTree = vi.fn(async ({ sha, recursive }: { sha: string; recursive: boolean }) => {
+        if (sha === 'main' && recursive) throw new ResponseBodyTooLargeError(LIMIT)
+        return readFolders(sha, recursive)
+      })
+
+      const result = await resolveRepoTree('main', fetchTree, { maxResponseBytes: LIMIT, maxRequests: 3 })
+
+      expect(result).toMatchObject({
+        status: 'partial', requestCount: 3, reasons: ['request-budget-exceeded'], failedSubtrees: ['src'],
+      })
+      expect(result.tree.map(item => item.path)).toEqual(['docs', 'docs/guide.md', 'readme.md', 'src'])
+    })
+  })
+
+  it('keeps only the fields RepoLens uses', async () => {
+    const item = { ...blob('a.ts'), url: 'https://api.github.com/repos/acme/repo/git/blobs/a' }
+    const result = await resolveRepoTree('main', async () => tree('root', [item, dir('src')], false))
+    expect(result.tree).toStrictEqual([blob('a.ts'), dir('src')])
   })
 
   it('caps requests including the initial request and reports unresolved subtrees', async () => {
@@ -90,6 +169,17 @@ describe('resolveRepoTree', () => {
     if (result.status === 'partial') {
       expect(result.failureDetails[0].message).toBe(new GitHubError('rate_limited', { resource: 'tree' }).message)
     }
+  })
+
+  it('says that a repository without commits is empty', async () => {
+    const fetchTree = vi.fn(async () => {
+      throw new GitHubError('invalid', { resource: 'tree', upstreamStatus: 409 })
+    })
+
+    await expect(resolveRepoTree('main', fetchTree)).resolves.toMatchObject({
+      status: 'partial',
+      failureDetails: [{ path: '.', reason: 'fetch-failed', message: 'This repository is empty.' }],
+    })
   })
 
   it('never promotes a truncated shallow response to complete', async () => {

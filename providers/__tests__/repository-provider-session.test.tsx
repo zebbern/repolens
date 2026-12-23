@@ -372,6 +372,28 @@ describe('RepositoryProvider connection isolation', () => {
     expect(vi.mocked(startIndexing).mock.calls[0][5]?.coverage).toMatchObject({ treeStatus: 'partial' })
   })
 
+  it('reports why a tree without any file could not be loaded instead of indexing it', async () => {
+    vi.mocked(fetchRepoViaProxy).mockResolvedValue(repo('a'))
+    vi.mocked(fetchTreeViaProxy).mockResolvedValue({
+      status: 'partial', sha: 'main', tree: [], truncated: true, requestCount: 2, reasons: ['limit-exceeded'],
+      failureDetails: [{ path: '.', reason: 'limit-exceeded', message: 'byte budget' }], failedSubtrees: ['.'],
+    })
+
+    const { result } = renderHook(() => useRepository(), { wrapper })
+    let connected = true
+    await act(async () => {
+      connected = await result.current.connectRepository('https://github.com/acme/a')
+    })
+
+    expect(connected).toBe(false)
+    expect(result.current.error).toBe('This repository has too many files to list.')
+    expect(result.current.loadingStage).toBe('idle')
+    expect(result.current.isLoading).toBe(false)
+    // Git History, Changelog and Pull Requests need no file list.
+    expect(result.current.repo?.fullName).toBe('acme/a')
+    expect(startIndexing).not.toHaveBeenCalled()
+  })
+
   it('does not load or pin a visible submodule as file content', async () => {
     vi.mocked(fetchRepoViaProxy).mockResolvedValue(repo('a'))
     vi.mocked(fetchTreeViaProxy).mockResolvedValue({

@@ -9,8 +9,12 @@ import { isGitHubError } from './errors'
 export const TREE_RESOLUTION_CONCURRENCY = 4
 export const TREE_RESOLUTION_MAX_REQUESTS = 32
 export const TREE_RESOLUTION_TIMEOUT_MS = 25_000
-export const TREE_RESOLUTION_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-export const TREE_RESOLUTION_MAX_TOTAL_RESPONSE_BYTES = 32 * 1024 * 1024
+/**
+ * GitHub truncates a recursive listing itself, at about 22 MB for `torvalds/linux`. A larger one is
+ * abandoned and read folder by folder, which costs one request per folder instead of one in total.
+ */
+export const TREE_RESOLUTION_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+export const TREE_RESOLUTION_MAX_TOTAL_RESPONSE_BYTES = 96 * 1024 * 1024
 export const TREE_RESOLUTION_MAX_ENTRIES = 500_000
 export const TREE_RESOLUTION_MAX_PATH_BYTES = 4 * 1024
 export const TREE_RESOLUTION_MAX_NORMALIZED_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -49,15 +53,21 @@ interface PendingTree {
 interface TreeRequestResult {
   tree: RepoTree
   late: boolean
-  bytes?: number
 }
 
 function abortError(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('The operation was aborted', 'AbortError')
 }
 
-function prefixedItem(item: RepoTreeItem, prefix: string): RepoTreeItem {
-  return prefix ? { ...item, path: `${prefix}/${item.path}` } : item
+/** The fields RepoLens uses. GitHub also sends a `url` per entry, over a third of the response. */
+function normalizedItem({ path, mode, type, sha, size }: RepoTreeItem, prefix: string): RepoTreeItem {
+  return {
+    path: prefix ? `${prefix}/${path}` : path,
+    mode,
+    type,
+    sha,
+    ...(size !== undefined && { size }),
+  }
 }
 
 function utf8ByteLength(value: string): number {
@@ -70,6 +80,13 @@ function normalizedItemBytes(item: RepoTreeItem): number {
   return utf8ByteLength(JSON.stringify(item)) + 1
 }
 
+function fetchFailureMessage(error: unknown): string {
+  // Only typed errors carry a client-safe message; anything else may hold upstream text.
+  if (!isGitHubError(error)) return 'Tree request failed'
+  // GitHub answers a tree request for a repository without commits with a conflict.
+  return error.upstreamStatus === 409 ? 'This repository is empty.' : error.message
+}
+
 export async function resolveRepoTree(
   rootSha: string,
   fetchTree: (request: TreeFetchRequest) => Promise<TreeFetchResult>,
@@ -77,6 +94,7 @@ export async function resolveRepoTree(
 ): Promise<ResolvedRepoTree> {
   const maxRequests = options.maxRequests ?? TREE_RESOLUTION_MAX_REQUESTS
   const timeoutMs = options.timeoutMs ?? TREE_RESOLUTION_TIMEOUT_MS
+  const maxResponseBytes = options.maxResponseBytes ?? TREE_RESOLUTION_MAX_RESPONSE_BYTES
   const maxTotalResponseBytes = options.maxTotalResponseBytes ?? TREE_RESOLUTION_MAX_TOTAL_RESPONSE_BYTES
   const maxEntries = options.maxEntries ?? TREE_RESOLUTION_MAX_ENTRIES
   const maxPathBytes = options.maxPathBytes ?? TREE_RESOLUTION_MAX_PATH_BYTES
@@ -117,7 +135,6 @@ export async function resolveRepoTree(
         || typeof item.type !== 'string'
         || typeof item.sha !== 'string'
         || (item.size !== undefined && typeof item.size !== 'number')
-        || (item.url !== undefined && typeof item.url !== 'string')
       ) {
         markLimit(prefix || '.', 'Tree entry contained unsupported data')
         return
@@ -128,7 +145,7 @@ export async function resolveRepoTree(
         markLimit(prefix || '.', `Tree path budget of ${maxPathBytes} UTF-8 bytes was exhausted`)
         return
       }
-      const prefixed = prefixedItem(item, prefix)
+      const prefixed = normalizedItem(item, prefix)
       if (!entries.has(prefixed.path) && entries.size >= maxEntries) {
         markLimit(prefix || '.', `Tree entry budget of ${maxEntries} was exhausted`)
         return
@@ -165,6 +182,21 @@ export async function resolveRepoTree(
       return null
     }
     requestCount++
+
+    const accept = (tree: RepoTree, bytes: number): TreeRequestResult | null => {
+      if (totalResponseBytes + bytes > maxTotalResponseBytes) {
+        markLimit(path, `Tree response byte budget of ${maxTotalResponseBytes} was exhausted`)
+        return null
+      }
+      totalResponseBytes += bytes
+      const late = now() >= deadline
+      if (late) addFailure(path, 'time-budget-exceeded', `Tree resolution exceeded ${timeoutMs}ms`)
+      return { tree, late }
+    }
+    // Like a truncated listing, one that is too large to read is replaced by those of its folders.
+    // It was read up to the limit, so that is what it costs.
+    const acceptOversized = () => accept({ sha, tree: [], truncated: true }, maxResponseBytes)
+
     const requestController = new AbortController()
     activeControllers.add(requestController)
     const deadlineMarker = Symbol('tree-resolution-deadline')
@@ -197,36 +229,17 @@ export async function resolveRepoTree(
         limitBoundary,
       ])
       if (limitHit) return null
-      const wrapped = isBoundedTreeResult(fetched)
-      const tree = wrapped ? fetched.tree : fetched
-      const bytes = wrapped ? fetched.bytes : undefined
-      if (bytes !== undefined) {
-        const maxResponseBytes = options.maxResponseBytes ?? TREE_RESOLUTION_MAX_RESPONSE_BYTES
-        if (bytes > maxResponseBytes) {
-          markLimit(path, `Tree response exceeded ${maxResponseBytes} bytes`)
-          return null
-        }
-        if (totalResponseBytes + bytes > maxTotalResponseBytes) {
-          markLimit(path, `Tree response byte budget of ${maxTotalResponseBytes} was exhausted`)
-          return null
-        }
-        totalResponseBytes += bytes
-      }
-      const late = now() >= deadline
-      if (late) {
-        addFailure(path, 'time-budget-exceeded', `Tree resolution exceeded ${timeoutMs}ms`)
-      }
-      return { tree, late, bytes }
+      const { tree, bytes } = isBoundedTreeResult(fetched) ? fetched : { tree: fetched, bytes: 0 }
+      return bytes > maxResponseBytes ? acceptOversized() : accept(tree, bytes)
     } catch (error) {
       if (error === callerAbortMarker || options.signal?.aborted) throw abortError(options.signal!)
       if (error === limitMarker || limitHit) return null
       if (error === deadlineMarker || now() >= deadline) {
         addFailure(path, 'time-budget-exceeded', `Tree resolution exceeded ${timeoutMs}ms`)
       } else if (error instanceof Error && error.name === 'ResponseBodyTooLargeError') {
-        markLimit(path, 'Tree response exceeded the per-response byte ceiling')
+        return acceptOversized()
       } else {
-        // Only typed errors carry a client-safe message; anything else may hold upstream text.
-        addFailure(path, 'fetch-failed', isGitHubError(error) ? error.message : 'Tree request failed')
+        addFailure(path, 'fetch-failed', fetchFailureMessage(error))
       }
       return null
     } finally {
@@ -276,6 +289,8 @@ export async function resolveRepoTree(
     failedSubtrees.add('.')
   } else {
     const shallowRoot = shallowRootResult.tree
+    // An oversized recursive listing is abandoned before its SHA is known.
+    resolvedSha = shallowRoot.sha
     merge(shallowRoot)
     if (limitHit) return partialResult()
     if (shallowRootResult.late) {

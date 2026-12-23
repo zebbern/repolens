@@ -35,6 +35,7 @@ import {
   _testInternals,
 } from './client'
 import { GITHUB_REQUEST_TIMEOUT_MS } from './request-signal'
+import { TREE_RESOLUTION_MAX_RESPONSE_BYTES } from './tree-resolver'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -389,34 +390,36 @@ describe('Direct GitHub API calls (PAT mode)', () => {
       expect(cacheMock.setCache).not.toHaveBeenCalled()
     })
 
-    it('returns a partial result and cancels a declared oversized direct-PAT tree response', async () => {
+    it('cancels a declared oversized direct-PAT tree response and reads the root folder instead', async () => {
       setGitHubPAT('ghp_tree_large')
       const cancel = vi.fn()
       mockFetch.mockResolvedValueOnce(new Response(new ReadableStream<Uint8Array>({ cancel }), {
         status: 200,
-        headers: { 'Content-Length': String(8 * 1024 * 1024 + 1) },
+        headers: { 'Content-Length': String(TREE_RESOLUTION_MAX_RESPONSE_BYTES + 1) },
       }))
+      mockFetch.mockResolvedValueOnce(jsonResponse({ sha: 'root', tree: [{ path: 'a.ts', mode: '100644', type: 'blob', sha: 'a' }], truncated: false }))
 
       const result = await fetchTreeViaProxy('X', 'Y', 'main')
 
-      expect(result).toMatchObject({ status: 'partial', reasons: ['limit-exceeded'] })
+      expect(result).toMatchObject({ status: 'complete', requestCount: 2, tree: [{ path: 'a.ts' }] })
       expect(cancel).toHaveBeenCalled()
     })
 
-    it('returns a partial result and cancels a chunked oversized direct-PAT tree response', async () => {
+    it('cancels a chunked oversized direct-PAT tree response and reads the root folder instead', async () => {
       setGitHubPAT('ghp_tree_chunked')
       const cancel = vi.fn()
       mockFetch.mockResolvedValueOnce(new Response(new ReadableStream<Uint8Array>({
         start(controller) {
           controller.enqueue(new TextEncoder().encode('{"sha":"root","tree":[],"truncated":false}'))
-          controller.enqueue(new Uint8Array(8 * 1024 * 1024))
+          controller.enqueue(new Uint8Array(TREE_RESOLUTION_MAX_RESPONSE_BYTES))
         },
         cancel,
       }), { status: 200 }))
+      mockFetch.mockResolvedValueOnce(jsonResponse({ sha: 'root', tree: [{ path: 'a.ts', mode: '100644', type: 'blob', sha: 'a' }], truncated: false }))
 
       const result = await fetchTreeViaProxy('X', 'Y', 'main')
 
-      expect(result).toMatchObject({ status: 'partial', reasons: ['limit-exceeded'] })
+      expect(result).toMatchObject({ status: 'complete', requestCount: 2, tree: [{ path: 'a.ts' }] })
       expect(cancel).toHaveBeenCalled()
     })
 

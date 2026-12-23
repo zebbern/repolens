@@ -25,6 +25,7 @@ import {
   GitHubResponseTooLargeError,
   MAX_FILE_RESPONSE_BYTES,
 } from '../fetcher'
+import { TREE_RESOLUTION_MAX_RESPONSE_BYTES } from '../tree-resolver'
 
 describe('fetcher error messages', () => {
   beforeEach(() => {
@@ -188,17 +189,20 @@ describe('fetcher error messages', () => {
     expect(cancel).toHaveBeenCalled()
   })
 
-  it('returns a partial tree and cancels an oversized declared tree body', async () => {
+  it('cancels an oversized declared tree body and reads the root folder instead', async () => {
     const cancel = vi.fn()
     const body = new ReadableStream<Uint8Array>({ cancel })
     mockFetch.mockResolvedValueOnce(new Response(body, {
       status: 200,
-      headers: { 'Content-Length': String(8 * 1024 * 1024 + 1) },
+      headers: { 'Content-Length': String(TREE_RESOLUTION_MAX_RESPONSE_BYTES + 1) },
+    }))
+    mockFetch.mockResolvedValueOnce(Response.json({
+      sha: 'root', tree: [{ path: 'a.ts', mode: '100644', type: 'blob', sha: 'a' }], truncated: false,
     }))
 
     const result = await fetchRepoTree('owner', 'repo', 'main')
 
-    expect(result).toMatchObject({ status: 'partial', reasons: ['limit-exceeded'] })
+    expect(result).toMatchObject({ status: 'complete', requestCount: 2, tree: [{ path: 'a.ts' }] })
     expect(cancel).toHaveBeenCalled()
   })
 })

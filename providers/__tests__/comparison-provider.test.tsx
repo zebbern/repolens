@@ -82,7 +82,7 @@ describe('ComparisonProvider', () => {
     })
     const before = result.current.getRepoList
 
-    await act(async () => { await result.current.addRepo('test/repo') })
+    await act(async () => { await result.current.addRepo('https://github.com/test/repo') })
 
     expect(result.current.getRepoList).not.toBe(before)
     expect(result.current.getRepoList().map(repo => repo.id)).toEqual(['test/repo'])
@@ -256,6 +256,22 @@ describe('ComparisonProvider', () => {
       await act(async () => { await result.current.retryRepo('test/repo') })
 
       expect(result.current.repos.get('test/repo')).toMatchObject({ status: 'ready', repo: { ref: 'dev' } })
+    })
+  })
+
+  it('shows why a tree without any file could not be loaded', async () => {
+    const { fetchTreeViaProxy } = await import('@/lib/github/client')
+    vi.mocked(fetchTreeViaProxy).mockResolvedValueOnce({
+      status: 'partial', sha: 'main', tree: [], truncated: true, requestCount: 2, reasons: ['limit-exceeded'],
+      failureDetails: [{ path: '.', reason: 'limit-exceeded', message: 'byte budget' }], failedSubtrees: ['.'],
+    })
+    let ctx: ReturnType<typeof useComparison> | null = null
+    render(<ComparisonProvider><TestConsumer onContext={(c) => { ctx = c }} /></ComparisonProvider>)
+
+    await act(async () => { await ctx!.addRepo('https://github.com/test/repo') })
+
+    expect(ctx!.repos.get('test/repo')).toMatchObject({
+      status: 'error', error: 'This repository has too many files to list.',
     })
   })
 

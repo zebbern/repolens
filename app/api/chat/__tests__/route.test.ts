@@ -119,17 +119,15 @@ describe('POST /api/chat', () => {
       expect(signal.aborted).toBe(true)
     })
 
-    it('reports token usage and the model on the finish part only', async () => {
+    it('reports the token usage of each model call under its step number', async () => {
       await POST(makeRequest(validBody()))
       const messageMetadata = agentCall().messageMetadata as (input: { part: unknown }) => unknown
 
-      expect(messageMetadata({
-        part: { type: 'finish', totalUsage: { inputTokens: 12, outputTokens: 34, totalTokens: 46 } },
-      })).toEqual({ usage: { inputTokens: 12, outputTokens: 34, totalTokens: 46 }, model: 'claude-opus-5-5' })
-      expect(messageMetadata({ part: { type: 'finish', totalUsage: {} } })).toEqual({
-        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
-        model: 'claude-opus-5-5',
-      })
+      expect(messageMetadata({ part: { type: 'finish-step', usage: { inputTokens: 12, outputTokens: 34 } } }))
+        .toEqual({ model: 'claude-opus-5-5', steps: { 0: { inputTokens: 12, outputTokens: 34 } } })
+      expect(messageMetadata({ part: { type: 'finish-step', usage: {} } }))
+        .toEqual({ model: 'claude-opus-5-5', steps: { 1: { inputTokens: 0, outputTokens: 0 } } })
+      expect(messageMetadata({ part: { type: 'finish' } })).toBeUndefined()
       expect(messageMetadata({ part: { type: 'text-delta' } })).toBeUndefined()
     })
   })

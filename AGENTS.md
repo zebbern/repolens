@@ -129,6 +129,8 @@ repolens/                       # Next.js application root
 │   │   ├── request-compactor.ts # Trims old tool results to the model and request-size budget
 │   │   ├── model-lookup.ts     # Model ID matching for the context-window and price tables
 │   │   ├── token-cost.ts       # Approximate per-model token pricing
+│   │   ├── message-usage.ts    # Token usage per model call: reported by the chat route, added up in the chat
+│   │   ├── image-attachment.ts # Shrinks and converts chat images to fit the request limits
 │   │   ├── tour-schemas.ts     # Zod schemas for tour creation tool
 │   │   ├── agent/              # ToolLoopAgent AI system
 │   │   │   ├── agent.ts        # ToolLoopAgent singleton with all tools

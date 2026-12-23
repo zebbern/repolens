@@ -3,26 +3,25 @@
 import { useMemo } from "react"
 import { Progress } from "@/components/ui/progress"
 import { getModelContextWindow } from "@/lib/ai/providers"
-import { formatTokenCount, estimateCost } from "@/lib/ai/token-cost"
+import { formatCost, formatTokenCount } from "@/lib/ai/token-cost"
 
 interface TokenUsageFooterProps {
-  inputTokens: number
-  outputTokens: number
+  /** Tokens of the latest model call. */
+  contextTokens: number
+  /** Estimated USD for the whole chat, or null when a model's price is unknown. */
+  cost: number | null
   model: string
   /** Context window the provider reported for the model, in tokens. */
   contextLength?: number
 }
 
-export function TokenUsageFooter({ inputTokens, outputTokens, model, contextLength }: TokenUsageFooterProps) {
-  const cost = useMemo(() => estimateCost(model, inputTokens, outputTokens), [model, inputTokens, outputTokens])
-
+export function TokenUsageFooter({ contextTokens, cost, model, contextLength }: TokenUsageFooterProps) {
   const contextWindow = useMemo(() => getModelContextWindow(model, contextLength), [model, contextLength])
-  const totalTokens = inputTokens + outputTokens
   const contextUtilization = useMemo(() => {
-    return Math.min((totalTokens / contextWindow) * 100, 100)
-  }, [totalTokens, contextWindow])
+    return Math.min((contextTokens / contextWindow) * 100, 100)
+  }, [contextTokens, contextWindow])
 
-  if (inputTokens === 0 && outputTokens === 0) {
+  if (contextTokens === 0) {
     return (
       <div className="px-3 pb-1 pt-1.5">
         <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -42,10 +41,10 @@ export function TokenUsageFooter({ inputTokens, outputTokens, model, contextLeng
     <div className="px-3 pb-1 pt-1.5 space-y-1">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span title="Context window usage">
-          {formatTokenCount(totalTokens)} / {formatTokenCount(contextWindow)} ({Math.round(contextUtilization)}%)
+          {formatTokenCount(contextTokens)} / {formatTokenCount(contextWindow)} ({Math.round(contextUtilization)}%)
         </span>
         {cost !== null && (
-          <span title="Estimated cost">~${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}</span>
+          <span title="Estimated cost of this chat, before cache discounts">~{formatCost(cost)}</span>
         )}
       </div>
       <Progress

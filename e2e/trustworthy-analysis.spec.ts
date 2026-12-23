@@ -1,4 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { AI_REQUEST_LIMITS } from '../lib/api/ai-request-limits'
+import { installChatModel, installChatReplies, noisePng } from './fixtures/chat'
 import {
   assertNoUnexpectedFixtureRoutes,
   installGitHubRepositoryFixture,
@@ -453,6 +455,50 @@ test.describe('deterministic trustworthy-analysis flows', () => {
     await expect(page.getByText('fixtureGreeting', { exact: false }).first()).toBeVisible()
     await expectExactRenderedSource(page, fixture.expectedSource)
     await expect(page.getByText(/On-demand content — 1 of 3 supported files loaded/)).toBeVisible()
+  })
+
+  test('says why a very large repository has no overview or diagrams', async ({ page }, testInfo) => {
+    await connectFixture(page, testInfo, 'onDemand')
+    const explanation = page.getByRole('heading', { name: 'Not available for a repository this large' })
+    await openTab(page, 'Repo')
+    await expect(explanation).toBeVisible()
+    await openTab(page, 'Diagram')
+    await expect(explanation).toBeVisible()
+    await expect(page.getByText('Analyzing codebase...')).toHaveCount(0)
+  })
+
+  test('sends four large images and shows the cost of every model call', async ({ page }, testInfo) => {
+    const usage = (step: number, inputTokens: number) => ({
+      type: 'message-metadata',
+      messageMetadata: { model: 'claude-opus-5-5', steps: { [step]: { inputTokens, outputTokens: 0 } } },
+    })
+    await installChatModel(page)
+    const requests = await installChatReplies(page, [
+      [{ type: 'tool-input-available', toolCallId: 'c1', toolName: 'readFile', input: { path: 'src/index.ts' } }, usage(0, 100_000)],
+      [{ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: 'It is noise.' }, { type: 'text-end', id: 't' }, usage(1, 150_000)],
+    ])
+    await connectFixture(page, testInfo, 'complete')
+
+    const image = noisePng(1_600, 1_200)
+    expect(image.length).toBeGreaterThan(5_000_000)
+    await page.locator('input[type="file"][accept="image/*"]').setInputFiles(
+      [1, 2, 3, 4].map(index => ({ name: `noise-${index}.png`, mimeType: 'image/png', buffer: image })),
+    )
+    // Noise needs every shrink step, which takes seconds on a slow machine.
+    await expect(page.getByRole('img', { name: /^noise-/ })).toHaveCount(4, { timeout: 20_000 })
+    await page.getByPlaceholder('Ask about the codebase...').fill('What is this?')
+    await page.getByRole('button', { name: 'Send message' }).click()
+
+    await expect(page.getByText('It is noise.')).toBeVisible()
+    expect(requests).toHaveLength(2)
+    for (const body of requests) {
+      const { messages } = JSON.parse(body) as { messages: Array<{ parts: Array<{ type: string }> }> }
+      expect(messages[0].parts.filter(part => part.type === 'file')).toHaveLength(4)
+      expect(Buffer.byteLength(JSON.stringify(messages))).toBeLessThan(AI_REQUEST_LIMITS.aggregateMessageBytes)
+    }
+    // Two calls of 100K and 150K tokens at $4 per million; only the last one fills the context window.
+    await expect(page.getByTitle(/^Estimated cost of this chat/)).toHaveText('~$1.00')
+    await expect(page.getByTitle('Context window usage')).toContainText('150K / 1M')
   })
 
   test('gives every tab a terminal state before a repository is connected', async ({ page }, testInfo) => {

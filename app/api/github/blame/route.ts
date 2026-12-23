@@ -10,7 +10,6 @@ import { readBoundedJsonBody } from "@/lib/api/json-body"
 import { GITHUB_NAME_RE } from "@/lib/github/validation"
 import { applyRateLimit } from "@/lib/api/rate-limit"
 
-export const runtime = 'edge'
 const MAX_BLAME_REQUEST_BODY_BYTES = 32 * 1024
 
 const blameBodySchema = z.object({

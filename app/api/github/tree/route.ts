@@ -10,7 +10,6 @@ import { applyRateLimit, refundRateLimit } from "@/lib/api/rate-limit"
 import { TREE_RESOLUTION_MAX_REQUESTS } from "@/lib/github/tree-resolver"
 import { MAX_COMPARISON_REPOS } from "@/types/comparison"
 
-export const runtime = 'edge'
 export const TREE_ROUTE_RATE_COST = TREE_RESOLUTION_MAX_REQUESTS
 /** Compare loads all of its repositories at once, and each one is admitted at the full cost. */
 export const TREE_ROUTE_RATE_LIMIT = TREE_ROUTE_RATE_COST * MAX_COMPARISON_REPOS

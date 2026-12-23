@@ -9,7 +9,6 @@ import { gitHubErrorResponse } from "@/lib/api/github-error-response"
 import { GITHUB_NAME_RE } from "@/lib/github/validation"
 import { applyRateLimit } from "@/lib/api/rate-limit"
 
-export const runtime = 'edge'
 const SHA_RE = /^[a-f0-9]{4,40}$/i
 
 const commitDetailSchema = z.object({

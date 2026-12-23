@@ -23,7 +23,6 @@ import {
 } from '@/lib/deps/constants'
 import type { DepsApiResponse, DownloadPoint, NpmPackageMeta } from '@/lib/deps/types'
 
-export const runtime = 'edge'
 export const maxDuration = 60
 
 // ---------------------------------------------------------------------------

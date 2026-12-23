@@ -26,7 +26,7 @@ export default defineConfig({
     },
     include: [
       'lib/**/*.test.ts',
-      'app/**/*.test.ts',
+      'app/**/*.test.{ts,tsx}',
       'components/**/*.test.{ts,tsx}',
       'hooks/**/*.test.ts',
       'providers/**/*.test.{ts,tsx}',
@@ -54,10 +54,10 @@ export default defineConfig({
         'lib/utils.ts',
       ],
       thresholds: {
-        statements: 35,
-        branches: 20,
-        functions: 20,
-        lines: 35,
+        statements: 80,
+        branches: 69,
+        functions: 75,
+        lines: 82,
       },
     },
   },

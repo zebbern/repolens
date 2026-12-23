@@ -11,7 +11,6 @@ import {
   MAX_DEPENDENCY_REQUESTS_PER_WINDOW,
 } from '@/lib/deps/constants'
 
-export const runtime = 'edge'
 export const maxDuration = 30
 
 // ---------------------------------------------------------------------------

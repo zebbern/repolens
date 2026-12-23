@@ -168,7 +168,7 @@ describe('POST /api/github/zipball', () => {
     expect(cancelUpstream).toHaveBeenCalledTimes(1)
   })
 
-  it('streams successfully when the Edge runtime does not provide AbortSignal.any', async () => {
+  it('streams successfully without AbortSignal.any', async () => {
     const originalAny = Object.getOwnPropertyDescriptor(AbortSignal, 'any')
     Object.defineProperty(AbortSignal, 'any', {
       configurable: true,

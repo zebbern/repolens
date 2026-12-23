@@ -319,9 +319,9 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
     generationRef.current.clear()
   }, [])
 
-  const getRepoList = useCallback((): ComparisonRepo[] => {
-    return Array.from(reposRef.current.values())
-  }, [])
+  // Must change with `repos`: React Compiler caches the result in every component
+  // that calls it, keyed on the function, so a stable one would show an empty list forever.
+  const getRepoList = useCallback((): ComparisonRepo[] => Array.from(repos.values()), [repos])
 
   // Explicit: React Compiler skips this component (see the provider test), so it
   // would not memoize the value and every consumer would re-render with the provider.

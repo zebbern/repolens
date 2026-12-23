@@ -49,10 +49,10 @@ interface UseGitHistoryReturn {
 
   /** Fetch blame data for a file */
   fetchBlame: (owner: string, name: string, ref: string, path: string) => Promise<void>
-  /** Fetch repo-wide commits */
-  fetchCommits: (owner: string, name: string, opts?: { sha?: string }) => Promise<void>
-  /** Fetch commits for a specific file */
-  fetchFileHistory: (owner: string, name: string, path: string) => Promise<void>
+  /** Fetch repo-wide commits: from the start of `ref` (default branch if unset), or the page after commit `sha` */
+  fetchCommits: (owner: string, name: string, opts?: { sha?: string; ref?: string }) => Promise<void>
+  /** Fetch commits for a specific file, on `ref` or the default branch */
+  fetchFileHistory: (owner: string, name: string, path: string, ref?: string) => Promise<void>
   /** Fetch detailed commit information */
   fetchCommitDetail: (owner: string, name: string, sha: string) => Promise<void>
   /** Load next page of commits */
@@ -146,7 +146,7 @@ export function useGitHistory(
   const fetchCommits = useCallback(async (
     owner: string,
     name: string,
-    opts?: { sha?: string },
+    opts?: { sha?: string; ref?: string },
   ) => {
     const requestSession = repositorySession
     if (!isRepositorySessionCurrent(requestSession)) return
@@ -155,7 +155,7 @@ export function useGitHistory(
     setError(null)
     try {
       const data = await fetchCommitsViaProxy(owner, name, {
-        sha: opts?.sha,
+        sha: opts?.sha ?? opts?.ref,
         perPage: PER_PAGE,
         signal: operation.controller.signal,
       })
@@ -181,6 +181,7 @@ export function useGitHistory(
     owner: string,
     name: string,
     path: string,
+    ref?: string,
   ) => {
     const requestSession = repositorySession
     if (!isRepositorySessionCurrent(requestSession)) return
@@ -189,6 +190,7 @@ export function useGitHistory(
     setError(null)
     try {
       const data = await fetchFileCommitsViaProxy(owner, name, path, {
+        sha: ref,
         perPage: PER_PAGE,
         signal: operation.controller.signal,
       })

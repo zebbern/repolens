@@ -16,6 +16,7 @@ import {
   withGitHubResource,
   type GitHubErrorTarget,
 } from './errors'
+import { AI_REQUEST_LIMITS } from '@/lib/api/ai-request-limits'
 import { readBoundedJsonResponse } from '@/lib/api/json-body'
 
 const GITHUB_API_BASE = 'https://api.github.com'
@@ -724,22 +725,42 @@ function mapPullRequest(data: Record<string, unknown>): PRMetadata {
   }
 }
 
-/**
- * Build a string representation of the file tree for AI context
- */
-export function buildFileTreeString(files: FileNode[], indent: string = ''): string {
+const SHORTENED_TREE_NOTE = 'This file tree is shortened: folders with a file count are not listed in full.\n'
+/** Deepest level to try when a tree is too long to list in full. */
+const MAX_SHORTENED_TREE_DEPTH = 10
+
+function countFiles(files: FileNode[]): number {
+  return files.reduce((count, file) => count + (file.type === 'directory' ? countFiles(file.children ?? []) : 1), 0)
+}
+
+function renderFileTree(files: FileNode[], maxDepth: number, indent: string = ''): string {
   let result = ''
-  
+
   for (const file of files) {
     const prefix = file.type === 'directory' ? '/' : ''
-    const suffix = file.type === 'submodule' ? ' [submodule]' : ''
+    const children = file.type === 'directory' ? file.children ?? [] : []
+    const isCollapsed = children.length > 0 && maxDepth <= 1
+    const suffix = file.type === 'submodule' ? ' [submodule]' : isCollapsed ? ` (${countFiles(children)} files)` : ''
     result += `${indent}${prefix}${file.name}${suffix}\n`
-    if (file.type === 'directory' && file.children) {
-      result += buildFileTreeString(file.children, indent + '  ')
-    }
+    if (!isCollapsed) result += renderFileTree(children, maxDepth - 1, indent + '  ')
   }
-  
+
   return result
+}
+
+/**
+ * Build a string representation of the file tree for AI context. A tree above
+ * `maxChars` lists only its upper levels, because the AI routes reject longer ones.
+ */
+export function buildFileTreeString(files: FileNode[], maxChars: number = AI_REQUEST_LIMITS.structureChars): string {
+  const full = renderFileTree(files, Infinity)
+  if (full.length <= maxChars) return full
+
+  for (let depth = MAX_SHORTENED_TREE_DEPTH; depth > 0; depth--) {
+    const shortened = SHORTENED_TREE_NOTE + renderFileTree(files, depth)
+    if (shortened.length <= maxChars) return shortened
+  }
+  return (SHORTENED_TREE_NOTE + renderFileTree(files, 1)).slice(0, maxChars)
 }
 
 /**

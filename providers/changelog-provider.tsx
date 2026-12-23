@@ -11,12 +11,13 @@ import {
   type ReactNode,
 } from 'react'
 import { useChat } from '@ai-sdk/react'
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
+import { lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import type { UIMessage } from 'ai'
 import { useAPIKeys, useRepositoryActions, useRepositoryData } from '@/providers'
 import { buildFileTreeString } from '@/lib/github/fetcher'
 import { buildStructuralIndexAsync } from '@/lib/ai/structural-index'
-import { getMaxIndexBytesForModel } from '@/lib/ai/providers'
+import { createAgentTransport } from '@/lib/ai/agent-transport'
+import { getMaxIndexBytesForModel, getModelContextWindow } from '@/lib/ai/providers'
 import { handleToolCall, type AddToolOutputFn } from '@/lib/ai/tool-call-handler'
 import { flattenFiles, type CodeIndex } from '@/lib/code/code-index'
 import type { ChangelogGenContext, GeneratedChangelog } from '@/lib/changelog'
@@ -79,9 +80,10 @@ interface ChangelogTransportRuntime {
 
 function createChangelogTransportController() {
   let runtime: ChangelogTransportRuntime | null = null
-  const transport = new DefaultChatTransport({
+  const transport = createAgentTransport({
     api: '/api/changelog/generate',
-    prepareSendMessagesRequest: async ({ messages }) => {
+    tooLargeHint: 'Try a narrower scope or fewer skills.',
+    prepareContext: async () => {
       const current = runtime
       if (!current?.selectedModel || !current.repoContext) {
         throw new Error('Model or repository not ready for changelog generation')
@@ -89,24 +91,22 @@ function createChangelogTransportController() {
 
       const { selectedModel, apiKeys, repoContext, codeIndex, genContext } = current
       const structuralIndex = await buildStructuralIndexAsync(codeIndex, {
-        maxIndexBytes: getMaxIndexBytesForModel(selectedModel.id),
+        maxIndexBytes: getMaxIndexBytesForModel(selectedModel.id, selectedModel.contextLength),
       })
 
       return {
-        body: {
-          messages,
-          provider: selectedModel.provider,
-          model: selectedModel.id,
-          apiKey: apiKeys[selectedModel.provider].key,
-          changelogType: genContext.changelogType,
-          repoContext,
-          structuralIndex,
-          fromRef: genContext.fromRef,
-          toRef: genContext.toRef,
-          commitData: genContext.commitData,
-          maxSteps: genContext.maxSteps,
-          ...(genContext.activeSkills?.length ? { activeSkills: genContext.activeSkills } : {}),
-        },
+        provider: selectedModel.provider,
+        model: selectedModel.id,
+        apiKey: apiKeys[selectedModel.provider].key,
+        contextWindow: getModelContextWindow(selectedModel.id, selectedModel.contextLength),
+        changelogType: genContext.changelogType,
+        repoContext,
+        structuralIndex,
+        fromRef: genContext.fromRef,
+        toRef: genContext.toRef,
+        commitData: genContext.commitData,
+        maxSteps: genContext.maxSteps,
+        ...(genContext.activeSkills?.length ? { activeSkills: genContext.activeSkills } : {}),
       }
     },
   })

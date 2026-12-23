@@ -102,7 +102,9 @@ describe('POST /api/chat', () => {
       await POST(makeRequest(body))
 
       const expected = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'messages'))
-      expect(agentCall().options).toEqual({ mode: 'chat', ...expected })
+      expect(agentCall().options).toEqual({
+        mode: 'chat', ...expected, turn: { completedSteps: 0, restoredSkillIds: [] },
+      })
     })
 
     it('ties the agent run to the request signal so a disconnect aborts it', async () => {
@@ -133,11 +135,14 @@ describe('POST /api/chat', () => {
   })
 
   describe('rate limiting', () => {
-    it('applies the chat bucket (10 requests per minute)', async () => {
+    it('limits all requests to 120 per minute and new turns to 10', async () => {
       await POST(makeRequest(validBody()))
 
       expect(mockApplyRateLimit).toHaveBeenCalledWith(expect.any(Request), {
-        bucket: '/api/chat', limit: 10, windowMs: 60_000,
+        bucket: '/api/chat', limit: 120, windowMs: 60_000,
+      })
+      expect(mockApplyRateLimit).toHaveBeenCalledWith(expect.any(Request), {
+        bucket: '/api/chat#turns', limit: 10, windowMs: 60_000,
       })
     })
 

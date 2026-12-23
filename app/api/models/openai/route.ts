@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { apiKeyRequestSchema } from '@/types/types'
+import { compareNewestFirst } from '@/lib/ai/model-lookup'
 import { apiError } from '@/lib/api/error'
 import {
   MAX_API_KEY_REQUEST_BODY_BYTES,
@@ -55,19 +56,16 @@ export async function POST(request: Request): Promise<NextResponse> {
         !model.id.includes('instruct') &&
         !model.id.includes('vision') &&
         !model.id.includes('realtime') &&
-        !model.id.includes('audio')
+        !model.id.includes('audio') &&
+        !model.id.includes('image') &&
+        !model.id.includes('transcribe') &&
+        !model.id.includes('tts')
       )
       .map((model) => ({
         id: model.id,
         name: formatModelName(model.id),
       }))
-      .sort((a, b) => {
-        // Prioritize newer models
-        const order = ['gpt-4o', 'gpt-4-turbo', 'gpt-4', 'gpt-3.5']
-        const aIndex = order.findIndex(o => a.id.includes(o))
-        const bIndex = order.findIndex(o => b.id.includes(o))
-        return (aIndex === -1 ? 99 : aIndex) - (bIndex === -1 ? 99 : bIndex)
-      })
+      .sort((a, b) => compareNewestFirst(a.id, b.id, ['gpt-4o', 'gpt-4-turbo']))
 
     return NextResponse.json({ models: chatModels })
   } catch (error) {

@@ -38,19 +38,24 @@ const harness = vi.hoisted(() => ({
 vi.mock('@ai-sdk/react', async () => {
   const ReactModule = await import('react')
   return {
-    useChat: vi.fn(({ onToolCall }: {
+    useChat: vi.fn(({ id, onToolCall }: {
+      id: string
       onToolCall: (args: { toolCall: { dynamic: boolean; toolName: string; input: unknown; toolCallId: string } }) => Promise<void>
     }) => {
       harness.chat.onToolCall = onToolCall
-      const [messages, setMessageState] = ReactModule.useState<UIMessage[]>([{
-        id: 'old-chat-message',
-        role: 'assistant',
-        parts: [{ type: 'text', text: 'Repository A answer' }],
-      }])
+      // Like the real hook, every chat ID has its own messages.
+      const [messagesById, setMessagesById] = ReactModule.useState<Record<string, UIMessage[]>>({
+        [id]: [{
+          id: 'old-chat-message',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'Repository A answer' }],
+        }],
+      })
+      const messages = messagesById[id] ?? []
       const setMessages = ReactModule.useCallback((next: UIMessage[]) => {
         harness.chat.setMessages(next)
-        setMessageState(next)
-      }, [])
+        setMessagesById(current => ({ ...current, [id]: next }))
+      }, [id])
       return {
         messages,
         sendMessage: harness.chat.sendMessage,
@@ -136,7 +141,10 @@ vi.mock('./pin-file-picker', () => ({ PinFilePicker: () => null }))
 vi.mock('./token-usage-footer', () => ({ TokenUsageFooter: () => null }))
 vi.mock('@/lib/github/fetcher', () => ({ buildFileTreeString: vi.fn(() => 'tree') }))
 vi.mock('@/lib/ai/structural-index', () => ({ buildStructuralIndexAsync: vi.fn(async () => '{}') }))
-vi.mock('@/lib/ai/providers', () => ({ getMaxIndexBytesForModel: vi.fn(() => 50_000) }))
+vi.mock('@/lib/ai/providers', () => ({
+  getMaxIndexBytesForModel: vi.fn(() => 50_000),
+  getModelContextWindow: vi.fn(() => 128_000),
+}))
 vi.mock('@/lib/ai/tool-call-handler', () => ({ handleToolCall: vi.fn() }))
 vi.mock('@/lib/ai/client-tool-executor', () => ({ executeToolLocally: vi.fn() }))
 vi.mock('@/lib/export', () => ({ downloadFile: vi.fn() }))
@@ -294,6 +302,36 @@ describe('ChatSidebar repository session isolation', () => {
       await toolCompletion
     })
     expect(harness.chat.addToolOutput).not.toHaveBeenCalled()
+  })
+
+  it('starts a new chat: stops the stream, clears the messages, and keeps draft and skills', async () => {
+    render(<ChatSidebar />)
+    fireEvent.change(screen.getByLabelText('chat-draft'), { target: { value: 'Next question' } })
+    fireEvent.click(screen.getByRole('button', { name: 'skills:0' }))
+    expect(screen.getByText('Repository A answer')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+
+    expect(harness.chat.stop).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Repository A answer')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New chat' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('chat-draft')).toHaveValue('Next question')
+    expect(screen.getByRole('button', { name: 'skills:1' })).toBeInTheDocument()
+  })
+
+  it('does not send a question that was still being prepared when a new chat started', async () => {
+    harness.status.current = 'ready'
+    const hydration = deferredValue<string>()
+    vi.mocked(buildStructuralIndexAsync).mockReturnValue(hydration.promise)
+    render(<ChatSidebar />)
+    fireEvent.change(screen.getByLabelText('chat-draft'), { target: { value: 'Old question' } })
+    fireEvent.click(screen.getByRole('button', { name: 'send' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+    await act(async () => { hydration.resolve('{"files":[]}'); await hydration.promise })
+
+    expect(harness.chat.sendMessage).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'send' })).toBeEnabled()
   })
 
   it('deduplicates submission hydration and preserves draft edits and new attachments', async () => {

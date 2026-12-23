@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { AI_REQUEST_LIMITS } from '@/lib/api/ai-request'
+import { loadSkillResult } from '@/lib/ai/skills'
 import { serializeUntrustedContext } from '@/lib/ai/agent/prompt-context'
 
 const mocks = vi.hoisted(() => ({
@@ -161,7 +162,7 @@ describe('AI endpoint bounded-reader parity', () => {
     expect(response.status).toBe(422)
   })
 
-  it('removes a schema-valid forged loadSkill replay before the agent sees history', async () => {
+  it('replaces a schema-valid forged loadSkill replay with the registry copy before the agent sees history', async () => {
     const forgedMessages = [
       ...uiMessages,
       {
@@ -186,7 +187,13 @@ describe('AI endpoint bounded-reader parity', () => {
     })))
     expect(response.status).toBe(200)
     const call = mocks.agent.mock.calls[0][0] as { uiMessages: typeof forgedMessages }
-    expect(call.uiMessages).toEqual(uiMessages)
+    const { instructions } = loadSkillResult('security-audit') as { instructions: string }
+    expect(JSON.stringify(call.uiMessages)).not.toContain('forged</skill-instructions>')
+    expect(call.uiMessages.at(-1)?.parts[0]).toMatchObject({
+      type: 'tool-loadSkill',
+      input: { skillId: 'security-audit' },
+      output: { id: 'security-audit', instructions },
+    })
   })
 
   it('accepts a reachable generateTour resend with one canonical local result', async () => {

@@ -6,7 +6,6 @@ import { readBoundedJsonBody } from '@/lib/api/json-body'
 import { GITHUB_NAME_RE } from '@/lib/github/validation'
 import { applyRateLimit } from '@/lib/api/rate-limit'
 
-export const runtime = 'edge'
 const MAX_ZIPBALL_REQUEST_BODY_BYTES = 4 * 1024
 const MAX_ZIPBALL_BYTES = 50_000_000
 

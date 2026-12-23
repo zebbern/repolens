@@ -1,16 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const mockApplyRateLimit = vi.fn()
 const mockFetchRepoTree = vi.fn()
 
 vi.mock('@/lib/api/github-cache', () => ({
   withGitHubCachePolicy: (handler: (request: Request, token?: string) => Promise<Response>) => (
     (request: Request) => handler(request, undefined)
   ),
-}))
-vi.mock('@/lib/api/rate-limit', () => ({
-  applyRateLimit: (...args: unknown[]) => mockApplyRateLimit(...args),
 }))
 vi.mock('@/lib/github/fetcher', () => ({
   fetchRepoTree: (...args: unknown[]) => mockFetchRepoTree(...args),
@@ -19,22 +15,38 @@ vi.mock('@/lib/api/error', () => ({
   apiError: (code: string, message: string, status: number) => Response.json({ error: { code, message } }, { status }),
 }))
 
+import { _resetStore } from '@/lib/api/rate-limit'
+import { MAX_COMPARISON_REPOS } from '@/types/comparison'
 import { GET, TREE_ROUTE_RATE_COST } from '../route'
 
 describe('GET /api/github/tree', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockApplyRateLimit.mockReturnValue(null)
+    _resetStore()
     mockFetchRepoTree.mockResolvedValue({ status: 'complete', sha: 'root', tree: [], truncated: false, requestCount: 1 })
   })
 
-  it('charges one weighted ingress unit for the maximum upstream work', async () => {
-    await GET(new NextRequest('http://localhost/api/github/tree?owner=acme&name=repo'))
+  const loadTree = () => GET(new NextRequest('http://localhost/api/github/tree?owner=acme&name=repo'))
+  const statuses = async (responses: Promise<Response>[]) => (await Promise.all(responses)).map(res => res.status)
 
-    expect(mockApplyRateLimit).toHaveBeenCalledWith(expect.any(Request), {
-      bucket: '/api/github/tree',
-      cost: TREE_ROUTE_RATE_COST,
+  it('lets Compare load all of its repositories at the same time', async () => {
+    const loads = Array.from({ length: MAX_COMPARISON_REPOS }, loadTree)
+    expect(await statuses(loads)).toEqual(loads.map(() => 200))
+  })
+
+  it('charges only the upstream requests a tree needed', async () => {
+    for (let i = 0; i < 100; i++) expect((await loadTree()).status).toBe(200)
+  })
+
+  it('keeps the full charge for trees that used the whole request budget', async () => {
+    mockFetchRepoTree.mockResolvedValue({
+      status: 'complete', sha: 'root', tree: [], truncated: false, requestCount: TREE_ROUTE_RATE_COST,
     })
+    for (let i = 0; i < MAX_COMPARISON_REPOS; i++) expect((await loadTree()).status).toBe(200)
+
+    const blocked = await loadTree()
+    expect(blocked.status).toBe(429)
+    expect(blocked.headers.get('Retry-After')).toBeTruthy()
   })
 
   const partial = (reasons: string[]) => ({

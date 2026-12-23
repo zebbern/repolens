@@ -33,7 +33,7 @@
 ## STRUCTURE
 
 ```text
-workproject/                    # Next.js application root
+repolens/                       # Next.js application root
 ├── app/                        # App Router pages and API routes
 │   ├── layout.tsx              # Root layout (fonts, metadata, Providers wrapper)
 │   ├── page.tsx                # Home page — chat sidebar + preview panel
@@ -125,6 +125,9 @@ workproject/                    # Next.js application root
 │   │   ├── tool-call-handler.ts # Bridges useChat tool calls to executeToolLocally
 │   │   ├── structural-index.ts # Structural summary builder for AI context
 │   │   ├── context-compactor.ts # Context window management
+│   │   ├── agent-transport.ts  # Chat transport: compacts before sending, waits out 429 responses
+│   │   ├── request-compactor.ts # Trims old tool results to the model and request-size budget
+│   │   ├── model-lookup.ts     # Model ID matching for the context-window and price tables
 │   │   ├── token-cost.ts       # Approximate per-model token pricing
 │   │   ├── tour-schemas.ts     # Zod schemas for tour creation tool
 │   │   ├── agent/              # ToolLoopAgent AI system
@@ -149,6 +152,8 @@ workproject/                    # Next.js application root
 │   │       └── definitions/    # Skill definition .md files with YAML frontmatter
 │   ├── api/                    # API utilities
 │   │   ├── ai-request.ts       # Bounded AI request body reading + UI message validation
+│   │   ├── ai-request-limits.ts # AI request size limits shared by routes and browser
+│   │   ├── agent-request.ts    # Agent turn admission: rate limits, replayed tool results
 │   │   ├── error.ts            # Standardized API error responses
 │   │   ├── github-cache.ts     # Cache headers for GitHub proxy responses
 │   │   ├── json-body.ts        # Bounded JSON body helpers
@@ -235,6 +240,7 @@ workproject/                    # Next.js application root
 │   │   ├── graphql.ts          # GitHub GraphQL API utility
 │   │   ├── indexing-pipeline.ts # Zipball download → CodeIndex build, per-file fetch fallback, caching
 │   │   ├── tree-resolver.ts    # resolveRepoTree(): bounded repo tree resolution
+│   │   ├── linked-tree.ts      # Branch, tag or commit of a GitHub link; getRepoRef()
 │   │   ├── request-signal.ts   # fetchGitHub() with caller cancellation and timeout
 │   │   ├── fetch-utils.ts      # Concurrency-limited parallel task executor
 │   │   ├── validation.ts       # Shared GITHUB_NAME_RE constant
@@ -326,6 +332,8 @@ AI routes (chat, docs, changelog) use a single `ToolLoopAgent` instance from `li
 - **Per-step processing** via `prepareStep`: Applies `pruneMessages` for context window management and progressive tool disclosure (skills tools unlocked only after `loadSkill` results detected).
 - **Composable prompts**: System prompts are built in `lib/ai/agent/prompts/` from shared sections in `shared.ts` (Mermaid rules, self-verification, untrusted-data policy, structural-index guidance, skill discovery) plus a role and instructions defined per mode, doc type, or changelog preset in `chat.ts`, `docs.ts`, and `changelog.ts`.
 - **Tool repair**: Stateless `experimental_repairToolCall` for malformed tool invocations.
+- **Browser tool loop**: Local tools run in the browser, so every tool call sends one more request with the whole conversation. `lib/ai/agent-transport.ts` compacts old tool results to `AI_REQUEST_LIMITS` before sending. `lib/api/agent-request.ts` rebuilds replayed skill results from the server's registry and never trusts the browser's copy.
+- **Model limits**: Context windows come from the provider's model list (`contextWindow` in the request) or the table in `lib/ai/providers.ts`. Prices are in `lib/ai/token-cost.ts`; an unknown model shows no price. Update both tables when models change.
 - **Logging middleware**: Wraps the model with logging via `wrapLanguageModel`.
 
 Routes use `createAgentUIStreamResponse` to stream agent responses; handlers mainly validate the request body and UI messages, apply rate limiting, and delegate to `repoLensAgent`.
@@ -341,7 +349,7 @@ The skills system provides specialized analysis methodologies that the AI can lo
 
 ### Rate Limiting
 
-All AI API routes apply rate limiting via `lib/api/rate-limit.ts` using `applyRateLimit()`. Error responses use the standardized `apiError()` helper from `lib/api/error.ts`.
+All AI API routes apply rate limiting via `lib/api/rate-limit.ts` using `applyRateLimit()`. Agent routes (chat, docs, changelog) use two limits from `lib/api/agent-request.ts`: `AGENT_TURN_LIMIT` for new turns and the higher `AGENT_REQUEST_LIMIT` for all requests, because each tool call is a request. The tree, tags and branches routes are charged their worst-case GitHub cost and refund the unused part with `refundRateLimit()`. Error responses use the standardized `apiError()` helper from `lib/api/error.ts`.
 
 ### BYOK (Bring Your Own Key)
 
@@ -367,7 +375,12 @@ The zipball pipeline uses streaming extraction to reduce peak memory. The server
 
 ### URL Rewriting
 
-Proxy (`proxy.ts`) rewrites `/:owner/:repo` paths to `/?repo=https://github.com/owner/repo`, enabling clean URLs like `mgithub.com/facebook/react`. Reserved segments (`api`, `_next`, `compare`, etc.) are excluded.
+Proxy (`proxy.ts`) rewrites `/:owner/:repo` paths, and GitHub's pages below them, to `/?repo=https://github.com/owner/repo...`, enabling clean URLs like `mgithub.com/facebook/react`. Reserved segments (`api`, `_next`, `compare`, etc.) are excluded. The browser keeps the original path, and `parseShareableUrl()` reads it.
+
+- `isRepositoryPath()` and `parseGitHubUrl()` in `lib/github/parser.ts` define which pages are accepted and what they open: `/tree` and `/blob` load the linked branch, tag or commit and open the file (with its `#L10` line), `/pull/N` opens that pull request, `/commits` opens Git History, and any other page opens the overview.
+- `fetchLinkedTree()` in `lib/github/linked-tree.ts` finds where the branch name ends, since branch names can contain slashes. A missing ref falls back to the default branch with a warning.
+- `GitHubRepo.ref` is set when the loaded ref is not the default branch. Use `getRepoRef(repo)`, not `repo.defaultBranch`, to fetch anything from GitHub.
+- `PreviewPanel` writes the open branch, file and pull request back to the address bar with `updateUrlState()`.
 
 ### Security Headers
 
@@ -427,7 +440,7 @@ The GitHub REST API does not support blame. `lib/github/graphql.ts` provides a l
 
 - **Unit tests (Vitest)**: jsdom environment, `@/` path alias, files matched from `lib/`, `app/`, `components/`, `hooks/`, `providers/`, `types/`. Setup in `test/setup.ts`.
 - **E2E tests (Playwright)**: Desktop Chromium and Pixel 5 projects run deterministic tests in `e2e/`; an opt-in desktop project runs `@live` tests. Playwright starts the production server on port 3100 by default, configurable with `PLAYWRIGHT_PORT`.
-- **Coverage**: V8 provider, reporters: text, lcov, json-summary.
+- **Coverage**: V8 provider, reporters: text, lcov, json-summary. CI runs `pnpm test:coverage` and fails below the floors in `vitest.config.ts`.
 
 ## KEY_PATTERNS
 
@@ -476,7 +489,8 @@ The GitHub REST API does not support blame. `lib/github/graphql.ts` provides a l
 1. Create `app/api/<route>/route.ts`.
 2. Export named handlers (`GET`, `POST`, etc.).
 3. API keys are passed in request headers/body from the client — never stored server-side.
-4. For AI routes, use `repoLensAgent` with `createAgentUIStreamResponse` (see chat/docs/changelog routes for the pattern). Apply rate limiting via `applyRateLimit()` from `lib/api/rate-limit.ts`.
+4. Leave out `export const runtime`: the Edge runtime is deprecated, and the default Node.js runtime can stream.
+5. For AI routes, use `repoLensAgent` with `createAgentUIStreamResponse` (see chat/docs/changelog routes for the pattern). Apply rate limiting via `applyRateLimit()` from `lib/api/rate-limit.ts`.
 
 ### Adding a New Skill
 

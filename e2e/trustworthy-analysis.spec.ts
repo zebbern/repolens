@@ -2,6 +2,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import {
   assertNoUnexpectedFixtureRoutes,
   installGitHubRepositoryFixture,
+  LINKED_BRANCH,
   type GitHubFixtureScenario,
 } from './fixtures/github-repository'
 
@@ -461,6 +462,55 @@ test.describe('deterministic trustworthy-analysis flows', () => {
     await expect(page.getByRole('heading', { name: 'Make fixture output deterministic#7' })).toBeVisible()
     await expect(page.getByText('src/index.ts', { exact: true }).first()).toBeVisible()
     await expect(page.getByText(/export const deterministic = true/)).toBeVisible()
+  })
+
+  test('opens the branch, file and line of a GitHub link and keeps them in the address bar', async ({ page }, testInfo) => {
+    const fixture = await installGitHubRepositoryFixture(page, 'linkedBranch', testInfo)
+    const linkPath = `/${fixture.owner}/${fixture.repo}/blob/${LINKED_BRANCH}/src/index.ts`
+    await page.goto(`${linkPath}#L2`)
+
+    await expect(page.getByRole('tab', { name: 'Code', exact: true })).toHaveAttribute('aria-selected', 'true')
+    // The highlight fades after two seconds, so look for it before anything else.
+    await expect(page.locator('tr[data-line="2"]')).toHaveClass(/bg-code-selection/)
+    await expectExactRenderedSource(page, fixture.expectedSource)
+    await expect.poll(() => fixture.requestedRefs).toEqual([LINKED_BRANCH])
+    await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).hash).toBe(`${linkPath}#L2`)
+
+    await page.getByRole('button', { name: 'Hide chat panel' }).click()
+    await expect(page.getByRole('tab', { name: 'Code', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expectExactRenderedSource(page, fixture.expectedSource)
+
+    await openTab(page, 'Repo')
+    await expect(page.getByTitle(`Showing ${LINKED_BRANCH}`)).toBeVisible()
+  })
+
+  test('falls back to the default branch when a linked branch does not exist', async ({ page }, testInfo) => {
+    const fixture = await installGitHubRepositoryFixture(page, 'linkedBranch', testInfo)
+    await page.goto(`/${fixture.owner}/${fixture.repo}/tree/gone`)
+
+    await expect(page.getByText(/Showing main instead/)).toBeVisible()
+    await expect(page.getByRole('link', { name: `${fixture.owner}/${fixture.repo}` }).first()).toBeVisible()
+    await expect.poll(() => fixture.requestedRefs).toEqual(['main'])
+  })
+
+  // Needs the production build: React Compiler, which unit tests run without, once kept this list empty.
+  test('lists a repository that Compare loaded', async ({ page }, testInfo) => {
+    const fixture = await installGitHubRepositoryFixture(page, 'complete', testInfo)
+    await page.goto(`/compare?repo=${fixture.owner}/${fixture.repo}`)
+
+    const loaded = page.getByRole('list', { name: 'Loaded repositories' })
+    await expect(loaded.getByText('Ready')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Metrics' })).toBeVisible()
+  })
+
+  test('opens a linked Pull Request', async ({ page }, testInfo) => {
+    const fixture = await installGitHubRepositoryFixture(page, 'pullRequest', testInfo)
+    const linkPath = `/${fixture.owner}/${fixture.repo}/pull/7`
+    await page.goto(`${linkPath}/files`)
+
+    await expect(page.getByRole('heading', { name: 'Make fixture output deterministic#7' })).toBeVisible()
+    await expect(page.getByText(/export const deterministic = true/)).toBeVisible()
+    await expect.poll(() => new URL(page.url()).pathname).toBe(linkPath)
   })
 
   test('builds a local Tour and makes zero AI requests', async ({ page }, testInfo) => {

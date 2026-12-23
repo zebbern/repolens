@@ -205,7 +205,7 @@ describe('deps API — POST handler', () => {
     expect(data.results.react.name).toBe('react')
   })
 
-  it('returns dependency metadata when the Edge runtime does not provide AbortSignal.any', async () => {
+  it('returns dependency metadata without AbortSignal.any', async () => {
     const originalAny = Object.getOwnPropertyDescriptor(AbortSignal, 'any')
     Object.defineProperty(AbortSignal, 'any', {
       configurable: true,

@@ -17,7 +17,7 @@ vi.mock('../middleware', () => ({
 
 vi.mock('@/lib/ai/providers', () => ({
   createAIModel: vi.fn().mockReturnValue(mockModel),
-  getModelContextWindow: vi.fn().mockReturnValue(128_000),
+  getModelContextWindow: vi.fn((_model: string, reported?: number) => reported ?? 128_000),
 }))
 
 vi.mock('@/lib/ai/tool-definitions', () => ({
@@ -122,12 +122,36 @@ describe('buildPrepareCall', () => {
       const result = await prepareCall({ options: BASE_CHAT })
       expect(result.experimental_context).toEqual({
         maxSteps: 50,
+        completedSteps: 0,
         model: 'gpt-4o',
         provider: 'openai',
         contextWindow: 128_000,
         trustedControlStartIndex: 0,
+        restoredSkillIds: [],
       })
     })
+
+    it('counts steps from earlier requests of the turn against the budget', async () => {
+      const prepareCall = buildPrepareCall()
+      const result = await prepareCall({
+        options: { ...BASE_CHAT, maxSteps: 30, turn: { completedSteps: 12, restoredSkillIds: ['security-audit'] } },
+      })
+      expect(mockStepCountIs).toHaveBeenLastCalledWith(18)
+      expect(result.experimental_context).toMatchObject({
+        completedSteps: 12, restoredSkillIds: ['security-audit'],
+      })
+
+      await prepareCall({
+        options: { ...BASE_CHAT, maxSteps: 30, turn: { completedSteps: 40, restoredSkillIds: [] } },
+      })
+      expect(mockStepCountIs).toHaveBeenLastCalledWith(1)
+    })
+  })
+
+  it('uses the context window the provider reported', async () => {
+    const result = await buildPrepareCall()({ options: { ...BASE_CHAT, contextWindow: 400_000 } })
+    expect(result.instructions).toContain('400,000 tokens')
+    expect(result.experimental_context).toMatchObject({ contextWindow: 400_000 })
   })
 
   describe('docs mode', () => {
@@ -181,15 +205,32 @@ describe('buildPrepareCall', () => {
       expect(result.providerOptions!.anthropic.contextManagement).toBeDefined()
     })
 
-    it('providerOptions includes clear_tool_uses and compact edits', async () => {
-      const prepareCall = buildPrepareCall()
-      const result = await prepareCall({
-        options: { ...BASE_DOCS },
-      })
-      const edits = result.providerOptions!.anthropic.contextManagement.edits
-      expect(edits).toHaveLength(2)
-      expect(edits[0].type).toBe('clear_tool_uses_20250919')
-      expect(edits[1].type).toBe('compact_20260112')
+    async function editsFor(model: string, contextWindow?: number) {
+      const result = await buildPrepareCall()({ options: { ...BASE_DOCS, model, contextWindow } })
+      return result.providerOptions!.anthropic.contextManagement.edits
+    }
+
+    it.each([
+      'claude-fable-5-2', 'claude-mythos-5', 'claude-opus-5-6', 'claude-opus-5', 'claude-opus-4-8',
+      'claude-opus-4-6', 'claude-sonnet-5-6', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-haiku-5-5',
+    ])('asks %s to compact', async model => {
+      expect((await editsFor(model)).map(edit => edit.type)).toEqual(['clear_tool_uses_20250919', 'compact_20260112'])
+    })
+
+    it.each([
+      'claude-haiku-4-5-20251001', 'claude-opus-4-5-20251101', 'claude-sonnet-4-5', 'claude-opus-4-20250514',
+      'claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022',
+    ])('leaves out the compact edit that %s rejects', async model => {
+      expect((await editsFor(model)).map(edit => edit.type)).toEqual(['clear_tool_uses_20250919'])
+    })
+
+    it('scales the triggers with the reported context window', async () => {
+      const triggers = async (contextWindow: number) =>
+        (await editsFor('claude-opus-5-6', contextWindow)).map(edit => edit.trigger.value)
+      expect(await triggers(200_000)).toEqual([80_000, 150_000])
+      expect(await triggers(1_000_000)).toEqual([160_000, 750_000])
+      // Below 50,000 tokens the API rejects the compaction trigger.
+      expect((await triggers(10_000))[1]).toBe(50_000)
     })
 
     it('does NOT include providerOptions for non-Anthropic providers', async () => {

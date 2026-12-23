@@ -57,11 +57,9 @@ export default function HomePage() {
               </SheetContent>
             </Sheet>
           </>
-        ) : isChatCollapsed ? (
-          <PreviewPanel className="h-full rounded-lg overflow-hidden" />
         ) : (
           <ResizableLayout
-            sidebarContent={<ChatSidebar onCollapse={() => setChatCollapsed(true)} />}
+            sidebarContent={isChatCollapsed ? null : <ChatSidebar onCollapse={() => setChatCollapsed(true)} />}
             mainContent={<PreviewPanel className="rounded-lg overflow-hidden" />}
           />
         )}

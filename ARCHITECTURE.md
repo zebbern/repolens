@@ -41,7 +41,7 @@ graph LR
 6. **Content fetch** — On cache miss, the provider attempts a streaming zipball download for repos under 250 MB. The server streams the GitHub zipball response body directly (no buffering), and the client uses fflate's streaming `Unzip` + `UnzipInflate` to extract and index files as chunks arrive, reducing peak memory from ~3–4× zip size to ~1×. If streaming extraction fails or the repo is larger, it falls back to per-file fetching with concurrency.
 7. **Indexing** — `batchIndexFiles()` builds the `CodeIndex`, whose `files` map (`Map<string, IndexedFile>`) holds per-file line counts, language detection, and file metadata. Lines are split lazily by `getFileLines()` and cached in a `WeakMap`.
 8. **Cache persist** — Complete, failure-free indexed data is written to IndexedDB with LRU eviction (max 5 repos). Partial sessions are not reused as complete caches.
-9. **Structural index** — On chat, docs, and changelog requests, `buildStructuralIndexAsync()` extracts exports, imports, and symbol signatures from the `CodeIndex` into a compact JSON string sized by `getMaxIndexBytesForModel()` to 15% of the model's context window (10% above 200K tokens), at about 4 bytes per token and capped at 1 MB.
+9. **Structural index** — On chat, docs, and changelog requests, `buildStructuralIndexAsync()` extracts exports, imports, and symbol signatures from the `CodeIndex` into a compact JSON string sized by `getMaxIndexBytesForModel()` to 15% of the model's context window (10% above 200K tokens), at about 4 bytes per token and capped at 200,000 bytes.
 10. **AI interaction** — Selected repository context is sent through the server to the provider inside a typed untrusted-data envelope. Tool calls stream back, execute locally through `executeToolLocally()`, and their results return through the server/provider boundary.
 
 ## ContentStore (Tiered Content Storage)
@@ -186,7 +186,7 @@ graph LR
 5. **Local execution** — `executeToolLocally()` runs the tool against the in-memory `CodeIndex`: reading files, searching content, listing directories, finding symbols, scanning issues, or generating diagrams.
 6. **Results fed back** — Tool results are passed to `addToolOutput()`, which adds them to the message stream.
 7. **Automatic re-send** — `sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls` triggers an automatic re-send when the assistant's last message ends with completed tool calls, enabling multi-step tool use.
-8. **Context compaction** — For long sessions, `createContextCompactor()` truncates older tool results to keep the context within bounds, using structural summaries instead of raw truncation.
+8. **Context compaction** — For long sessions, `createContextCompactor()` truncates older tool results to keep the context within bounds, using structural summaries instead of raw truncation. Before that, the transport from `lib/ai/agent-transport.ts` trims old tool results in the browser, because every tool call sends the whole conversation again and the request size is limited (`lib/api/ai-request-limits.ts`).
 
 ### Tool Definitions
 
@@ -213,7 +213,7 @@ The `createContextCompactor()` function generates a `prepareStep` callback used 
 - **Standard context (128K-500K)**: 1x multiplier, keep 25% full
 - **Small context (<128K)**: 0.8x multiplier, keep 20% full
 
-For Anthropic models, native context management (`clear_tool_uses_20250919` and `compact_20260112`) is also enabled when compaction is active.
+For Anthropic models, native context management is also enabled when compaction is active: `clear_tool_uses_20250919` for all of them, and `compact_20260112` only for models that support it (`COMPACTION_MODELS` in `prepare-call.ts`).
 
 ## Scanner Engine
 
@@ -791,7 +791,7 @@ Repository data is cached in IndexedDB (`repolens-cache` database, `repos` objec
 
 ### Structural Index
 
-The initial repository context built by `buildStructuralIndexAsync()` favors a compact structural JSON array of `{ path, language, lineCount, exports, imports, signatures }` per file. The index is progressively trimmed (signatures → imports → exports) to fit within a byte budget calculated as 10-15% of the model's context window. AI turns can still include raw selected or pinned content and raw-content tool results, which pass through the RepoLens server to the selected provider when those features are used.
+The initial repository context built by `buildStructuralIndexAsync()` favors a compact structural JSON array of `{ path, language, lineCount, exports, imports, signatures }` per file. The index is progressively trimmed (signatures → imports → exports) to fit within a byte budget calculated as 10-15% of the model's context window, up to 200,000 bytes. AI turns can still include raw selected or pinned content and raw-content tool results, which pass through the RepoLens server to the selected provider when those features are used.
 
 ### Memoized Scanning
 
@@ -803,7 +803,7 @@ The initial repository context built by `buildStructuralIndexAsync()` favors a c
 
 ### Proxy URL Rewriting
 
-`proxy()` in `proxy.ts` (the Next.js 16 replacement for middleware) enables clean URLs (`/owner/repo`) by rewriting to `/?repo=https://github.com/owner/repo`. It uses a reserved-segment set and GitHub-name regex validation to distinguish repo paths from app routes. Security headers (X-Frame-Options, X-Content-Type-Options, etc.) are added to every response the proxy matcher covers; the matcher excludes `/api`, `_next/static`, `_next/image`, `favicon.ico`, and `public/`. CSP is set separately for all paths in `next.config.mjs`.
+`proxy()` in `proxy.ts` (the Next.js 16 replacement for middleware) enables clean URLs (`/owner/repo`) by rewriting to `/?repo=https://github.com/owner/repo`. It uses a reserved-segment set, GitHub-name regex validation and the known GitHub repository pages (`isRepositoryPath()` in `lib/github/parser.ts`) to distinguish repo paths from app routes. Links to a branch, file, line or pull request keep their target: the client parses the original path, `fetchLinkedTree()` separates the branch name from the file path, and `PreviewPanel` opens the file or pull request. Security headers (X-Frame-Options, X-Content-Type-Options, etc.) are added to every response the proxy matcher covers; the matcher excludes `/api`, `_next/static`, `_next/image`, `favicon.ico`, and `public/`. CSP is set separately for all paths in `next.config.mjs`.
 
 ## Extension Points
 
@@ -909,7 +909,9 @@ The `prepareStep` callback inspects the message history for `<skill-instructions
 
 All AI API routes apply rate limiting via `lib/api/rate-limit.ts` using `applyRateLimit()`. The function returns `null` if allowed, or a `429` response with `Retry-After` and `X-RateLimit-*` headers if the limit is exceeded. Error responses use the standardized `apiError()` helper from `lib/api/error.ts`.
 
-GitHub list routes that walk pages (`/api/github/tags`, `/branches`) are admitted at their worst-case page cost (`cost` in the policy); after a completed walk, `refundRateLimit()` returns the pages it did not use, while an aborted or failed walk keeps the full charge. GitHub routes return a generic message for 5xx failures and log the upstream detail server-side.
+Agent routes (chat, docs, changelog) have two limits, set in `lib/api/agent-request.ts`. `AGENT_TURN_LIMIT` counts new turns. `AGENT_REQUEST_LIMIT` counts every request, because each browser tool call sends one.
+
+GitHub routes that walk pages or subtrees (`/api/github/tags`, `/branches`, `/tree`) are admitted at their worst-case cost (`cost` in the policy); after a completed walk, `refundRateLimit()` returns the requests it did not use, while an aborted or failed walk keeps the full charge. GitHub routes return a generic message for 5xx failures and log the upstream detail server-side.
 
 ## API Proxy Caching
 

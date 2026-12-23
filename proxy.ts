@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { isRepositoryPath } from '@/lib/github/parser'
 
 /**
  * First path segments that must NOT be treated as `:owner/:repo` routes.
@@ -41,11 +42,11 @@ export function proxy(request: NextRequest) {
     //   /owner/repo                          → repo root
     //   /owner/repo/tree/<branch>[/subpath]  → branch / directory
     //   /owner/repo/blob/<branch>/<path>     → file
+    //   /owner/repo/pull/<number>            → pull request
+    //   /owner/repo/<any other GitHub page>  → the closest tab
     // The first segment must not be reserved, and owner/repo must be valid names.
-    const isRepoRoot = segments.length === 2
-    const isTreeOrBlob = segments.length > 2 && (segments[2] === 'tree' || segments[2] === 'blob')
     if (
-        (isRepoRoot || isTreeOrBlob)
+        isRepositoryPath(segments)
         && !RESERVED_SEGMENTS.has(segments[0].toLowerCase())
         && GITHUB_NAME_RE.test(segments[0])
         && GITHUB_NAME_RE.test(segments[1])
@@ -77,13 +78,12 @@ export const config = {
     matcher: [
         /*
          * Match all request paths except for the ones starting with:
-         * - api/auth (NextAuth routes)
-         * - api (other API routes — handled by route handlers)
+         * - api/ (API routes — handled by route handlers). The slash keeps owners such as api-platform.
          * - _next/static (static files)
          * - _next/image (image optimization files)
          * - favicon.ico (favicon file)
          * - public folder
          */
-        '/((?!api/auth|api|_next/static|_next/image|favicon.ico|public/).*)',
+        '/((?!api/|_next/static|_next/image|favicon.ico|public/).*)',
     ],
 }

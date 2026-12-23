@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useRef, useEffect, useCallback } from "react"
 import { useChat } from "@ai-sdk/react"
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, isToolUIPart } from "ai"
+import { lastAssistantMessageIsCompleteWithToolCalls, isToolUIPart } from "ai"
 import type { FileUIPart } from "ai"
 import { Button } from "@/components/ui/button"
 import { ChatMessage } from "./chat-message"
@@ -11,14 +11,15 @@ import { PinnedContextChips } from "./pinned-context-chips"
 import { PinFilePicker } from "./pin-file-picker"
 import { SkillSelector } from "./skill-selector"
 import { TokenUsageFooter } from "./token-usage-footer"
-import { Bot, AlertCircle, Download, PanelLeftClose } from "lucide-react"
+import { Bot, AlertCircle, Download, PanelLeftClose, SquarePen } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAPIKeys, useApp, useRepositoryData, useRepositoryActions, useRepositoryProgress, useTours, useGitHubToken } from "@/providers"
 import { toast } from "sonner"
 import { buildFileTreeString } from "@/lib/github/fetcher"
 import { downloadFile } from "@/lib/export"
 import { buildStructuralIndexAsync } from "@/lib/ai/structural-index"
-import { getMaxIndexBytesForModel } from "@/lib/ai/providers"
+import { createAgentTransport } from "@/lib/ai/agent-transport"
+import { getMaxIndexBytesForModel, getModelContextWindow } from "@/lib/ai/providers"
 import { serializeToolResult } from "@/lib/ai/agent/prompt-context"
 import { handleToolCall, type AddToolOutputFn } from "@/lib/ai/tool-call-handler"
 import { executeToolLocally, type ToolExecutorOptions } from "@/lib/ai/client-tool-executor"
@@ -43,6 +44,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
   const [attachedImages, setAttachedImages] = useState<FileUIPart[]>([])
   const [activeSkills, setActiveSkills] = useState<Set<string>>(new Set())
   const [isPreparingSubmission, setIsPreparingSubmission] = useState(false)
+  const [conversation, setConversation] = useState(0)
   const inputRevisionRef = useRef(0)
   const submissionGenerationRef = useRef(0)
   const submissionHydratingRef = useRef(false)
@@ -149,6 +151,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
             owner: currentRepo.owner,
             name: currentRepo.name,
             defaultBranch: currentRepo.defaultBranch,
+            ref: currentRepo.ref,
             token: githubTokenRef.current ?? undefined,
           },
         } : {}),
@@ -195,13 +198,16 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
   // Create a stable transport — always available so the Chat instance
   // created by useChat is never initialised with transport: undefined.
   const transport = useMemo(
-    () => new DefaultChatTransport({ api: '/api/chat' }),
+    () => createAgentTransport({
+      api: '/api/chat',
+      tooLargeHint: 'Start a new chat, or remove pinned files and images.',
+    }),
     [],
   )
 
   const { messages, sendMessage, addToolOutput, status, error, stop, setMessages } = useChat({
     transport,
-    id: `codedoc-chat:${repositorySession?.id ?? 'none'}`,
+    id: `codedoc-chat:${repositorySession?.id ?? 'none'}:${conversation}`,
 
     onToolCall: async ({ toolCall }): Promise<void> => handleToolCallWithTourCapture(
       toolCall,
@@ -220,6 +226,15 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
 
   const isChatLoading = status === 'streaming' || status === 'submitted'
   const isLoading = isChatLoading || isPreparingSubmission
+
+  // A new chat ID gives useChat a fresh Chat, so late results of the old one cannot leak in.
+  const handleNewChat = () => {
+    submissionGenerationRef.current += 1
+    submissionHydratingRef.current = false
+    setIsPreparingSubmission(false)
+    stop()
+    setConversation(current => current + 1)
+  }
 
   const previousRepoKeyRef = useRef(repoKey)
   const previousRepositorySessionRef = useRef(repositorySession)
@@ -289,7 +304,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
     let structuralIndex: string
     try {
       structuralIndex = await buildStructuralIndexAsync(codeIndex, {
-        maxIndexBytes: getMaxIndexBytesForModel(selectedModel.id),
+        maxIndexBytes: getMaxIndexBytesForModel(selectedModel.id, selectedModel.contextLength),
       })
     } catch (error) {
       if (canCommit()) {
@@ -311,6 +326,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
       provider: selectedModel.provider,
       model: selectedModel.id,
       apiKey: apiKeys[selectedModel.provider].key,
+      contextWindow: getModelContextWindow(selectedModel.id, selectedModel.contextLength),
       repoContext,
       structuralIndex,
       pinnedContext: pinnedResult.content || undefined,
@@ -333,6 +349,18 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
       <div className="flex h-11 items-center justify-between border-b border-foreground/6 px-4">
         <span className="text-sm font-medium text-text-primary">Chat</span>
         <div className="flex items-center gap-1">
+          {messages.length > 0 && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-text-muted hover:text-text-primary"
+              title="New chat"
+              aria-label="New chat"
+              onClick={handleNewChat}
+            >
+              <SquarePen className="h-4 w-4" />
+            </Button>
+          )}
           {messages.length > 0 && (
             <Button
               variant="ghost"
@@ -446,6 +474,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
           inputTokens={tokenUsage?.inputTokens ?? 0}
           outputTokens={tokenUsage?.outputTokens ?? 0}
           model={selectedModel.id}
+          contextLength={selectedModel.contextLength}
         />
       )}
 

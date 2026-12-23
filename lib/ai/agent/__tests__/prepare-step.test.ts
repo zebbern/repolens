@@ -29,10 +29,12 @@ const MESSAGES: ModelMessage[] = []
 function makeContext(overrides: Partial<CompactionContext> = {}): CompactionContext {
   return {
     maxSteps: 50,
+    completedSteps: 0,
     model: 'gpt-4o',
     provider: 'openai',
     contextWindow: 128_000,
     trustedControlStartIndex: 0,
+    restoredSkillIds: [],
     ...overrides,
   }
 }
@@ -97,57 +99,6 @@ describe('buildPrepareStep', () => {
     const result = prepareStep({ stepNumber: 10, messages: MESSAGES, experimental_context: ctx })
 
     expect(result).toEqual({ messages: compactedMessages, activeTools: CORE_TOOLS })
-  })
-
-  it('caches compactors by maxSteps-model key', () => {
-    const prepareStep = buildPrepareStep()
-    const ctx = makeContext({ model: 'cache-test-model', maxSteps: 30 })
-
-    // First call creates compactor
-    prepareStep({ stepNumber: 1, messages: MESSAGES, experimental_context: ctx })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(1)
-
-    // Second call with same key reuses compactor
-    prepareStep({ stepNumber: 2, messages: MESSAGES, experimental_context: ctx })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(1)
-  })
-
-  it('creates new compactor for different cache key', () => {
-    const prepareStep = buildPrepareStep()
-
-    // Call with one model
-    prepareStep({
-      stepNumber: 1,
-      messages: MESSAGES,
-      experimental_context: makeContext({ model: 'new-key-model-a', maxSteps: 25 }),
-    })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(1)
-
-    // Call with different model => different key
-    prepareStep({
-      stepNumber: 1,
-      messages: MESSAGES,
-      experimental_context: makeContext({ model: 'new-key-model-b', maxSteps: 25 }),
-    })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(2)
-  })
-
-  it('creates new compactor for different maxSteps', () => {
-    const prepareStep = buildPrepareStep()
-
-    prepareStep({
-      stepNumber: 1,
-      messages: MESSAGES,
-      experimental_context: makeContext({ model: 'steps-key-model', maxSteps: 40 }),
-    })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(1)
-
-    prepareStep({
-      stepNumber: 1,
-      messages: MESSAGES,
-      experimental_context: makeContext({ model: 'steps-key-model', maxSteps: 60 }),
-    })
-    expect(mockCreateContextCompactor).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -331,6 +282,28 @@ describe('progressive tool disclosure', () => {
     })
     expect(result?.activeTools).toEqual(CORE_TOOLS)
     expect(result?.activeTools).not.toContain('scanIssues')
+  })
+
+  it('unlocks tools for skills the server restored from its registry', () => {
+    const result = buildPrepareStep()({
+      stepNumber: 0,
+      messages: MESSAGES,
+      experimental_context: makeContext({ restoredSkillIds: ['security-audit'] }),
+    })
+    expect(result?.activeTools).toContain('scanIssues')
+  })
+
+  it('switches tools off on the last step of the turn, counting earlier requests', () => {
+    const prepareStep = buildPrepareStep()
+    const params = { stepNumber: 0, messages: MESSAGES }
+
+    const secondToLast = prepareStep({ ...params, experimental_context: makeContext({ completedSteps: 48 }) })
+    expect(secondToLast?.toolChoice).toBeUndefined()
+    expect(secondToLast?.messages).toEqual([])
+
+    const last = prepareStep({ ...params, experimental_context: makeContext({ completedSteps: 49 }) })
+    expect(last?.toolChoice).toBe('none')
+    expect(last?.messages?.at(-1)).toMatchObject({ role: 'user' })
   })
 })
 

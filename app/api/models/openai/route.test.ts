@@ -154,6 +154,23 @@ describe('POST /api/models/openai', () => {
     expect(ids).toEqual(['gpt-4o', 'gpt-4-turbo', 'gpt-4', 'gpt-3.5-turbo'])
   })
 
+  it('puts the newest version first and leaves out models that cannot chat', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: ['gpt-4o', 'gpt-image-2', 'gpt-5.4', 'gpt-6.2-sol', 'gpt-4.1', 'gpt-4o-transcribe', 'gpt-6-luna', 'gpt-4o-mini-tts']
+          .map(id => ({ id })),
+      }),
+    })
+
+    const response = await POST(createRequest({ apiKey: 'sk-valid-key' }))
+    const data = await response.json()
+
+    expect(data.models.map((m: { id: string }) => m.id)).toEqual([
+      'gpt-6.2-sol', 'gpt-6-luna', 'gpt-5.4', 'gpt-4.1', 'gpt-4o',
+    ])
+  })
+
   it('formats model names correctly', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

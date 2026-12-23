@@ -6,6 +6,8 @@ export interface GitHubRepo {
   fullName: string
   description: string | null
   defaultBranch: string
+  /** Branch, tag or commit a link asked for; unset when the default branch is loaded. */
+  ref?: string
   stars: number
   forks: number
   language: string | null

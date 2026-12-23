@@ -1,17 +1,29 @@
 /**
  * Shareable URL — encode/decode repo and view state using path-based URLs.
  *
- * Canonical format: `/owner/repo?view=docs`
+ * Canonical format: `/owner/repo?view=docs`, or GitHub's own path for what is open:
+ *   `/owner/repo/tree/<ref>`, `/owner/repo/blob/<ref>/<path>#L<line>`, `/owner/repo/pull/<number>`
  * Legacy format:    `/?repo=https://github.com/owner/repo&view=docs`
  */
 
-type ViewId = 'repo' | 'issues' | 'docs' | 'diagram' | 'code' | 'deps' | 'changelog' | 'git-history' | 'tours'
+import { isRepositoryPath } from '@/lib/github/parser'
+
+export type ViewId = 'repo' | 'issues' | 'docs' | 'diagram' | 'code' | 'deps' | 'changelog' | 'git-history' | 'pr-review' | 'tours'
 
 interface ShareableState {
   /** GitHub repository URL (e.g. "https://github.com/owner/repo") */
   repoUrl: string
   /** Active tab ID */
   view?: ViewId
+}
+
+interface ShareableTarget extends ShareableState {
+  /** Branch, tag or commit; leave out for the default branch. */
+  ref?: string
+  /** The file open in the Code tab. */
+  file?: { ref: string; path: string; line?: number }
+  /** The pull request open in the Pull Requests tab. */
+  pullNumber?: number
 }
 
 /**
@@ -36,12 +48,16 @@ function extractOwnerRepo(repoUrl: string): { owner: string; repo: string } | nu
   return null
 }
 
+function encodePath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/')
+}
+
 /**
  * Build a full shareable URL using path-based format.
  *
  * Example output: `https://mgithub.com/owner/repo?view=diagram`
  */
-export function buildShareableUrl(state: ShareableState): string {
+export function buildShareableUrl(state: ShareableTarget): string {
   const parsed = extractOwnerRepo(state.repoUrl)
   if (!parsed) {
     // Fallback to legacy query-param format if we can't parse the repo URL
@@ -53,7 +69,17 @@ export function buildShareableUrl(state: ShareableState): string {
     return url.toString()
   }
 
-  const url = new URL(`/${parsed.owner}/${parsed.repo}`, window.location.origin)
+  const base = `/${parsed.owner}/${parsed.repo}`
+  // These paths open their tab by themselves, so they need no view parameter.
+  if (state.view === 'code' && state.file) {
+    const line = state.file.line ? `#L${state.file.line}` : ''
+    return new URL(`${base}/blob/${encodePath(state.file.ref)}/${encodePath(state.file.path)}${line}`, window.location.origin).toString()
+  }
+  if (state.view === 'pr-review' && state.pullNumber !== undefined) {
+    return new URL(`${base}/pull/${state.pullNumber}`, window.location.origin).toString()
+  }
+
+  const url = new URL(state.ref ? `${base}/tree/${encodePath(state.ref)}` : base, window.location.origin)
   if (state.view && state.view !== 'repo') {
     url.searchParams.set('view', state.view)
   }
@@ -64,7 +90,7 @@ export function buildShareableUrl(state: ShareableState): string {
  * Parse shareable state from the current URL.
  *
  * Priority:
- * 1. Path-based: `/owner/repo[/tree/branch/...]` → reconstruct GitHub URL
+ * 1. Path-based: `/owner/repo[/tree/branch/...]` → reconstruct GitHub URL, with a `#L10` fragment
  * 2. Query-based (legacy): `?repo=https://github.com/owner/repo`
  *
  * Returns `null` if no repo info is found.
@@ -72,18 +98,17 @@ export function buildShareableUrl(state: ShareableState): string {
 export function parseShareableUrl(
   search: string = window.location.search,
   pathname: string = window.location.pathname,
+  hash: string = window.location.hash,
 ): ShareableState | null {
   const params = new URLSearchParams(search)
 
-  // 1. Try path-based format: /owner/repo or /owner/repo/(tree|blob)/branch[/subpath]
+  // 1. Try path-based format: /owner/repo or one of its GitHub pages
   const segments = pathname.split('/').filter(Boolean)
-  const isRepoRoot = segments.length === 2
-  const isTreeOrBlob = segments.length > 2 && (segments[2] === 'tree' || segments[2] === 'blob')
-  if (isRepoRoot || isTreeOrBlob) {
+  if (isRepositoryPath(segments)) {
     const view = params.get('view') as ViewId | null
     return {
-      // join() preserves any /tree/branch/subpath — parseGitHubUrl reduces it to owner/repo
-      repoUrl: `https://github.com/${segments.join('/')}`,
+      // join() preserves any /tree/branch/subpath for parseGitHubUrl
+      repoUrl: `https://github.com/${segments.join('/')}${/^#L\d+/.test(hash) ? hash : ''}`,
       view: view ?? undefined,
     }
   }
@@ -103,7 +128,7 @@ export function parseShareableUrl(
  * Update the browser URL bar without triggering navigation.
  * Uses `replaceState` to avoid cluttering history.
  */
-export function updateUrlState(state: ShareableState): void {
+export function updateUrlState(state: ShareableTarget): void {
   const url = buildShareableUrl(state)
   window.history.replaceState(null, '', url)
 }

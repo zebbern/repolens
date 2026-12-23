@@ -189,16 +189,17 @@ export function CodeBrowser({ navigateToFile, navigateToLine, onNavigateComplete
   })
 
   // Navigate to a specific line after file opens (e.g. from global search overlay)
-  const lastNavigateLineRef = useRef<number | null>(null)
+  const navigateLineTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
-    if (navigateToLine && navigateToLine !== lastNavigateLineRef.current && navigateToFile) {
-      lastNavigateLineRef.current = navigateToLine
-      const timer = setTimeout(() => {
-        setHighlightedLine({ path: navigateToFile, line: navigateToLine })
-      }, 150)
-      return () => clearTimeout(timer)
-    }
+    if (!navigateToFile) return
+    // Both props are cleared as soon as the file opens, so the timer has to outlive them.
+    clearTimeout(navigateLineTimerRef.current)
+    if (!navigateToLine) return
+    navigateLineTimerRef.current = setTimeout(() => {
+      setHighlightedLine({ path: navigateToFile, line: navigateToLine })
+    }, 150)
   }, [navigateToLine, navigateToFile, setHighlightedLine])
+  useEffect(() => () => clearTimeout(navigateLineTimerRef.current), [])
 
   const {
     confirmReplaceAll,

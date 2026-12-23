@@ -40,6 +40,7 @@ export function exportToMarkdown(
   lines.push(`| --- | --- |`)
   lines.push(`| URL | ${repo.url} |`)
   lines.push(`| Default branch | \`${repo.defaultBranch}\` |`)
+  if (repo.ref) lines.push(`| Analyzed ref | \`${repo.ref}\` |`)
   if (repo.language) lines.push(`| Primary language | ${repo.language} |`)
   lines.push(`| Stars | ${repo.stars.toLocaleString()} |`)
   lines.push(`| Forks | ${repo.forks.toLocaleString()} |`)

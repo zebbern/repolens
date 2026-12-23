@@ -32,8 +32,8 @@ export const TOOL_RESULT_LIMITS: Record<string, number> = {
   generateTour: 3000,
 }
 
-/** Tools whose results must never be truncated — they provide critical structural context. */
-const PINNED_TOOLS = new Set(['getProjectOverview'])
+/** Tools whose results must never be truncated: structural context and skill instructions. */
+const PINNED_TOOLS = new Set(['getProjectOverview', 'loadSkill'])
 
 /** Maximum items per structural section in a compaction summary. */
 const MAX_SUMMARY_ITEMS = 20
@@ -298,6 +298,20 @@ function compactUntrustedToolResult(
       ]),
     },
   }
+}
+
+/** Compact one serialized tool-result envelope. Returns the input when it is already small. */
+export function compactToolResultEnvelope(toolName: string, envelope: string): string {
+  if (PINNED_TOOLS.has(toolName)) return envelope
+  const blocks = parseUntrustedContext(envelope)
+  if (blocks?.length !== 1 || blocks[0].kind !== 'tool-result') return envelope
+  const compacted = compactUntrustedToolResult(
+    { output: { type: 'text', value: envelope } },
+    blocks[0].data,
+    toolName,
+    1,
+  ) as { output: { value: string } }
+  return compacted.output.value
 }
 
 /**

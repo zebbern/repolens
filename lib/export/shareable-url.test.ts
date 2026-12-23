@@ -68,6 +68,30 @@ describe('buildShareableUrl', () => {
     expect(parsed.searchParams.get('view')).toBe('code')
   })
 
+  it('names a branch that is not the default', () => {
+    const url = new URL(buildShareableUrl({ repoUrl: 'https://github.com/owner/repo', ref: 'feat/log in', view: 'deps' }))
+    expect(url.pathname).toBe('/owner/repo/tree/feat/log%20in')
+    expect(url.searchParams.get('view')).toBe('deps')
+  })
+
+  it('names the open file and pull request only on their own tabs', () => {
+    const target = {
+      repoUrl: 'https://github.com/owner/repo',
+      file: { ref: 'main', path: 'src/a#b.ts' },
+      pullNumber: 42,
+    }
+    const pathFor = (view: 'code' | 'pr-review' | 'issues') => {
+      const url = new URL(buildShareableUrl({ ...target, view }))
+      return url.pathname + url.search
+    }
+    expect(pathFor('code')).toBe('/owner/repo/blob/main/src/a%23b.ts')
+    expect(pathFor('pr-review')).toBe('/owner/repo/pull/42')
+    expect(pathFor('issues')).toBe('/owner/repo?view=issues')
+
+    const file = { ...target.file, line: 10 }
+    expect(new URL(buildShareableUrl({ ...target, file, view: 'code' })).hash).toBe('#L10')
+  })
+
   it('falls back to query-param format for non-GitHub URLs', () => {
     const url = buildShareableUrl({
       repoUrl: 'https://gitlab.com/owner/repo',
@@ -115,9 +139,19 @@ describe('parseShareableUrl', () => {
     expect(result!.repoUrl).toBe('https://github.com/owner/repo/blob/main/src/index.ts')
   })
 
-  it('returns null for non-tree/blob deep paths', () => {
-    const result = parseShareableUrl('', '/owner/repo/issues')
-    expect(result).toBeNull()
+  it.each(['/owner/repo/pull/42', '/owner/repo/issues', '/owner/repo/commits/main'])('keeps the GitHub page %s', (path) => {
+    expect(parseShareableUrl('', path)?.repoUrl).toBe(`https://github.com${path}`)
+  })
+
+  it('returns null for deep paths that are not GitHub pages', () => {
+    expect(parseShareableUrl('', '/owner/repo/nonsense')).toBeNull()
+  })
+
+  it('keeps a line fragment and drops any other', () => {
+    expect(parseShareableUrl('', '/owner/repo/blob/main/a.ts', '#L10-L20')?.repoUrl)
+      .toBe('https://github.com/owner/repo/blob/main/a.ts#L10-L20')
+    expect(parseShareableUrl('', '/owner/repo/blob/main/a.ts', '#readme')?.repoUrl)
+      .toBe('https://github.com/owner/repo/blob/main/a.ts')
   })
 
   it('falls back to query-param format (legacy)', () => {

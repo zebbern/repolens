@@ -122,6 +122,22 @@ describe('proxy', () => {
       expect(rewriteUrl.searchParams.get('repo')).toBe('https://github.com/owner/repo/blob/main/src/index.ts')
     })
 
+    it.each([
+      '/owner/repo/pull/42',
+      '/owner/repo/pull/42/files',
+      '/owner/repo/pulls',
+      '/owner/repo/issues',
+      '/owner/repo/issues/7',
+      '/owner/repo/commits/main',
+      '/owner/repo/releases/tag/v1.0.0',
+    ])('rewrites the GitHub page %s', (path) => {
+      proxy(createRequest(path))
+
+      const rewriteUrl = (NextResponse.rewrite as ReturnType<typeof vi.fn>).mock.calls[0][0] as URL
+      expect(rewriteUrl.pathname).toBe('/')
+      expect(rewriteUrl.searchParams.get('repo')).toBe(`https://github.com${path}`)
+    })
+
     it('preserves query params on a tree deep link (e.g. ?view=docs)', () => {
       const req = createRequest('/owner/repo/tree/main?view=docs')
       proxy(req)
@@ -201,13 +217,6 @@ describe('proxy', () => {
       expect(NextResponse.next).toHaveBeenCalledOnce()
     })
 
-    it('does not rewrite /owner/repo/issues (3rd segment is not tree/blob)', () => {
-      const req = createRequest('/owner/repo/issues')
-      proxy(req)
-
-      expect(NextResponse.rewrite).not.toHaveBeenCalled()
-      expect(NextResponse.next).toHaveBeenCalledOnce()
-    })
   })
 
   // -----------------------------------------------------------------------

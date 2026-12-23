@@ -59,6 +59,7 @@ vi.mock('@/lib/ai/structural-index', () => ({
 
 vi.mock('@/lib/ai/providers', () => ({
   getMaxIndexBytesForModel: vi.fn(() => 50000),
+  getModelContextWindow: vi.fn(() => 128_000),
 }))
 
 vi.mock('@/lib/ai/tool-call-handler', () => ({

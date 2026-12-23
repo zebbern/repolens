@@ -9,12 +9,14 @@ interface TokenUsageFooterProps {
   inputTokens: number
   outputTokens: number
   model: string
+  /** Context window the provider reported for the model, in tokens. */
+  contextLength?: number
 }
 
-export function TokenUsageFooter({ inputTokens, outputTokens, model }: TokenUsageFooterProps) {
+export function TokenUsageFooter({ inputTokens, outputTokens, model, contextLength }: TokenUsageFooterProps) {
   const cost = useMemo(() => estimateCost(model, inputTokens, outputTokens), [model, inputTokens, outputTokens])
 
-  const contextWindow = useMemo(() => getModelContextWindow(model), [model])
+  const contextWindow = useMemo(() => getModelContextWindow(model, contextLength), [model, contextLength])
   const totalTokens = inputTokens + outputTokens
   const contextUtilization = useMemo(() => {
     return Math.min((totalTokens / contextWindow) * 100, 100)

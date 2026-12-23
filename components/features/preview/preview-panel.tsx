@@ -7,6 +7,8 @@ import { LoadingProgress } from "@/components/features/loading/loading-progress"
 import { ProjectSummaryPanel } from "@/components/features/repo/project-summary"
 import { flattenFiles } from "@/lib/code/code-index"
 import { parseShareableUrl, updateUrlState, clearUrlState } from "@/lib/export"
+import type { ViewId } from "@/lib/export/shareable-url"
+import { getRepoRef } from "@/lib/github/linked-tree"
 import { LandingPage } from "@/components/features/landing/landing-page"
 import { DefaultContent } from "./default-content"
 import { PREVIEW_TABS } from "./tab-config"
@@ -62,8 +64,8 @@ const PRReviewPanel = lazy(() =>
 const SOURCE_REQUIRED_TABS = new Set(["issues", "docs", "diagram", "code", "deps", "tours"])
 
 export function PreviewPanel({ className }: { className?: string }) {
-  const { previewUrl } = useApp()
-  const { repo, files, codeIndex, isCacheHit, coverage } = useRepositoryData()
+  const { previewUrl, selectedFilePath } = useApp()
+  const { repo, files, codeIndex, isCacheHit, coverage, linkedView, linkedPath } = useRepositoryData()
   const { connectRepository, disconnectRepository, renameFiles } = useRepositoryActions()
   const { isLoading: isConnecting, error: repoError, loadingStage, indexingProgress } = useRepositoryProgress()
   const { getValidProviders, isHydrated } = useAPIKeys()
@@ -98,31 +100,56 @@ export function PreviewPanel({ className }: { className?: string }) {
   }, [previewUrl, localPreviewUrl])
 
   const tabs = PREVIEW_TABS
-  const [activeTab, setActiveTab] = useState("repo")
+  // This panel is mounted again when a repository loads (see RepositoryScopedToursProvider),
+  // so what the link asked for comes from the repository provider.
+  const [activeTab, setActiveTab] = useState<string>(linkedView?.view ?? "repo")
+  const [pullNumber, setPullNumber] = useState<number | null>(linkedView?.pullNumber ?? null)
+  const [shownLinkedView, setShownLinkedView] = useState(linkedView)
+  if (linkedView !== shownLinkedView) {
+    setShownLinkedView(linkedView)
+    setPullNumber(linkedView?.pullNumber ?? null)
+    if (linkedView?.view) setActiveTab(linkedView.view)
+  }
   const [repoUrl, setRepoUrl] = useState("")
 
   // Shareable URL: auto-connect from URL params on mount
+  const isLinkPendingRef = useRef(false)
   const hasAutoLoaded = useRef(false)
   useEffect(() => {
-    if (!isTokenHydrated || hasAutoLoaded.current || repo) return
+    if (!isTokenHydrated || hasAutoLoaded.current || repo || isConnecting || repoError) return
     const shared = parseShareableUrl()
     if (!shared) return
     hasAutoLoaded.current = true
     queueMicrotask(() => {
       setRepoUrl(shared.repoUrl)
-      if (shared.view) setActiveTab(shared.view)
+      void connectRepository(shared.repoUrl, shared.view)
     })
-    connectRepository(shared.repoUrl)
-  }, [isTokenHydrated, repo, connectRepository])
+    isLinkPendingRef.current = true
+  }, [isTokenHydrated, repo, isConnecting, repoError, connectRepository])
 
-  // Shareable URL: sync URL bar when repo or tab changes
+  // Shareable URL: sync URL bar when what is shown changes. It keeps the opened link while
+  // connecting and after a failure, so that a reload tries again.
   useEffect(() => {
+    if (isConnecting) {
+      isLinkPendingRef.current = false
+      return
+    }
     if (repo) {
-      updateUrlState({ repoUrl: repo.url, view: activeTab as 'repo' | 'issues' | 'docs' | 'diagram' | 'code' | 'deps' | 'changelog' | 'git-history' | 'tours' })
-    } else if (!isConnecting && isTokenHydrated) {
+      updateUrlState({
+        repoUrl: repo.url,
+        view: activeTab as ViewId,
+        ref: repo.ref,
+        file: selectedFilePath ? {
+          ref: getRepoRef(repo),
+          path: selectedFilePath,
+          line: linkedPath?.path === selectedFilePath ? linkedPath.line : undefined,
+        } : undefined,
+        pullNumber: pullNumber ?? undefined,
+      })
+    } else if (isTokenHydrated && !isLinkPendingRef.current && !repoError) {
       clearUrlState()
     }
-  }, [repo, activeTab, isConnecting, isTokenHydrated])
+  }, [repo, activeTab, selectedFilePath, linkedPath, pullNumber, isConnecting, isTokenHydrated, repoError])
 
 
   const handleConnect = async () => {
@@ -178,6 +205,15 @@ export function PreviewPanel({ className }: { className?: string }) {
     setPendingNavigateLine(line ?? null)
     setActiveTab("code")
   }, [codeIndex])
+  // Open the file or folder of a GitHub link as soon as the tree is known
+  useEffect(() => {
+    if (!linkedPath || (linkedView?.view && linkedView.view !== "code")) return
+    queueMicrotask(() => {
+      setPendingNavigateFile(linkedPath.path)
+      setPendingNavigateLine(linkedPath.line ?? null)
+      setActiveTab("code")
+    })
+  }, [linkedPath, linkedView])
   const handleGlobalSearchSelect = useCallback((path: string, line?: number) => {
     setShowGlobalSearch(false)
     handleNavigateToFile(path, line)
@@ -197,7 +233,13 @@ export function PreviewPanel({ className }: { className?: string }) {
       || codeIndex.totalFiles === 0
     ),
   )
-  const centralTerminalState = activeTab !== "repo" && !repo ? (
+  const centralTerminalState = activeTab !== "repo" && !repo && isConnecting ? (
+    <div className="flex h-full items-center justify-center">
+      <LoadingProgress stage={loadingStage} progress={indexingProgress} isCacheHit={isCacheHit} error={repoError} />
+    </div>
+  ) : activeTab !== "repo" && !repo && repoError ? (
+    <RepositoryTerminalState title="Repository could not be loaded" description={repoError} isError />
+  ) : activeTab !== "repo" && !repo ? (
     <RepositoryTerminalState
       title="No repository connected"
       description="Connect a GitHub repository from the Repo tab to use this view."
@@ -353,7 +395,7 @@ export function PreviewPanel({ className }: { className?: string }) {
           <FeatureErrorBoundary featureName="Pull Requests">
             <RepositoryScopedPRReviewProvider repositoryKey={repo?.fullName ?? "no-repository"}>
               <Suspense fallback={<PRReviewTabSkeleton />}>
-                <PRReviewPanel />
+                <PRReviewPanel pullNumber={pullNumber} onPullNumberChange={setPullNumber} />
               </Suspense>
             </RepositoryScopedPRReviewProvider>
           </FeatureErrorBoundary>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { apiKeyRequestSchema } from '@/types/types'
+import { compareNewestFirst } from '@/lib/ai/model-lookup'
 import { apiError } from '@/lib/api/error'
 import {
   MAX_API_KEY_REQUEST_BODY_BYTES,
@@ -72,6 +73,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const geminiModels = modelsResult.data.models
       .filter((model) => 
         model.name.includes('gemini') &&
+        !model.name.includes('image') &&
+        !model.name.includes('tts') &&
         model.supportedGenerationMethods?.includes('generateContent')
       )
       .map((model) => ({
@@ -79,13 +82,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         name: formatModelName(model.displayName ?? model.name),
         contextLength: model.inputTokenLimit,
       }))
-      .sort((a, b) => {
-        // Prioritize newest models first
-        const order = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-pro']
-        const aIndex = order.findIndex(o => a.id.includes(o))
-        const bIndex = order.findIndex(o => b.id.includes(o))
-        return (aIndex === -1 ? 99 : aIndex) - (bIndex === -1 ? 99 : bIndex)
-      })
+      .sort((a, b) => compareNewestFirst(a.id, b.id, ['pro', 'flash']))
 
     return NextResponse.json({ models: geminiModels })
   } catch (error) {

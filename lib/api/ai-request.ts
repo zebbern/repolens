@@ -2,17 +2,11 @@ import { isToolUIPart, safeValidateUIMessages, type ToolSet, type UIMessage } fr
 import type { ZodError } from 'zod'
 import { apiError } from '@/lib/api/error'
 import { parseUntrustedContext } from '@/lib/ai/agent/prompt-context'
+import { AI_REQUEST_LIMITS } from './ai-request-limits'
 
-export const AI_REQUEST_LIMITS = {
-  bodyBytes: 2 * 1024 * 1024,
-  messages: 200,
-  partsPerMessage: 50,
-  textPartBytes: 128 * 1024,
-  toolPartBytes: 1024 * 1024,
-  aggregateMessageBytes: Math.floor(1.5 * 1024 * 1024),
-} as const
+export { AI_REQUEST_LIMITS }
 
-type AIRequestResult<T> =
+export type AIRequestResult<T> =
   | { success: true; data: T }
   | { success: false; response: Response }
 
@@ -25,7 +19,7 @@ function payloadTooLarge(message: string): AIRequestResult<never> {
   }
 }
 
-function malformedRequest(message: string, details?: string): AIRequestResult<never> {
+export function malformedRequest(message: string, details?: string): AIRequestResult<never> {
   return {
     success: false,
     response: apiError('VALIDATION_ERROR', message, 422, details),
@@ -152,7 +146,8 @@ function preflightMessageLimits(messages: unknown): AIRequestResult<undefined> {
   return { success: true, data: undefined }
 }
 
-const TRUSTED_SERVER_TOOL_NAMES = new Set(['discoverSkills', 'loadSkill'])
+/** Tools the server runs itself. Their replayed outputs are rebuilt, never trusted. */
+export const TRUSTED_SERVER_TOOL_NAMES = new Set(['discoverSkills', 'loadSkill'])
 
 function isCanonicalToolResultEnvelope(value: unknown): boolean {
   const blocks = parseUntrustedContext(value)
@@ -205,18 +200,6 @@ function validateToolOutputProvenance(messages: UIMessage[]): AIRequestResult<un
   return { success: true, data: undefined }
 }
 
-function removeReplayedControlToolParts(messages: UIMessage[]): UIMessage[] {
-  return messages
-    .map(message => ({
-      ...message,
-      parts: message.parts.filter(part => (
-        !part.type.startsWith('tool-')
-        || !TRUSTED_SERVER_TOOL_NAMES.has(part.type.slice(5))
-      )),
-    }))
-    .filter(message => message.parts.length > 0)
-}
-
 export async function validateBoundedUIMessages(
   messages: unknown,
   tools: ToolSet,
@@ -240,9 +223,5 @@ export async function validateBoundedUIMessages(
     return payloadTooLarge('Validated AI message payload exceeds the 1.5 MiB limit')
   }
 
-  const sanitizedMessages = removeReplayedControlToolParts(validated.data)
-  if (sanitizedMessages.length === 0) {
-    return malformedRequest('AI messages cannot contain only replayed control tool results')
-  }
-  return { success: true, data: sanitizedMessages }
+  return { success: true, data: validated.data }
 }

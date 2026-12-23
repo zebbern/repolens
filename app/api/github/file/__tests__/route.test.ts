@@ -31,9 +31,9 @@ import { GET } from '@/app/api/github/file/route'
 import { GitHubResponseTooLargeError } from '@/lib/github/fetcher'
 import { NextRequest } from 'next/server'
 
-function createRequest(): NextRequest {
+function createRequest(path = 'src/index.ts'): NextRequest {
   return new NextRequest(
-    'http://localhost/api/github/file?owner=acme&name=project&branch=main&path=src%2Findex.ts',
+    `http://localhost/api/github/file?owner=acme&name=project&branch=main&path=${encodeURIComponent(path)}`,
   )
 }
 
@@ -42,6 +42,13 @@ describe('GET /api/github/file', () => {
     vi.clearAllMocks()
     mockApplyRateLimit.mockReturnValue(null)
     mockGetAccessToken.mockResolvedValue('mock-token')
+  })
+
+  it('accepts dots in a file name but not a parent folder', async () => {
+    mockFetchFileContent.mockResolvedValue('content')
+    expect((await GET(createRequest('app/api/auth/[...nextauth]/route.ts'))).status).toBe(200)
+    expect((await GET(createRequest('src/../secret.ts'))).status).toBe(400)
+    expect(mockFetchFileContent).toHaveBeenCalledOnce()
   })
 
   it('maps an oversized GitHub response to HTTP 413 at the route boundary', async () => {

@@ -11,7 +11,7 @@ export interface ModelPricing {
 
 /**
  * List prices per 1M tokens (USD), checked December 2026 against the pricing pages of
- * OpenAI, Anthropic, and Google. A version without an entry shows no cost, because a
+ * OpenAI, Anthropic, and Google. A version or variant without an entry shows no cost, because a
  * neighbour's price would be wrong. See `lookupByModelId` for how keys match.
  */
 export const MODEL_PRICING: Record<string, ModelPricing> = {
@@ -94,9 +94,9 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   'gemini-1.5-flash': { input: 0.075, output: 0.3 },
 }
 
-/** Pricing for a model, or null when its version is not in the table. */
+/** Pricing for a model, or null when its version or variant is not in the table. */
 export function getModelPricing(model: string): ModelPricing | null {
-  return lookupByModelId(MODEL_PRICING, model) ?? null
+  return lookupByModelId(MODEL_PRICING, model, { exact: true }) ?? null
 }
 
 /** Estimate the cost in USD of one request. Returns null if model pricing is unknown. */

@@ -8,6 +8,7 @@ import { CONTEXT_WINDOW_SCHEMA } from '@/lib/ai/agent/options'
 import { AGENT_ROUTE_TOOLS } from '@/lib/ai/agent/route-tools'
 import { SKILL_ID_SCHEMA } from '@/lib/ai/skills/types'
 import { aiRequestSchemaError, readBoundedAIRequest } from '@/lib/api/ai-request'
+import { AI_REQUEST_LIMITS } from '@/lib/api/ai-request-limits'
 import type { NextRequest } from 'next/server'
 
 export const maxDuration = 120
@@ -22,7 +23,7 @@ const changelogRequestSchema = z.object({
   repoContext: z.object({
     name: z.string().trim().min(1).max(256),
     description: z.string().max(2_000),
-    structure: z.string().max(200_000),
+    structure: z.string().max(AI_REQUEST_LIMITS.structureChars),
   }),
   structuralIndex: z.string().max(500_000).optional(),
   fromRef: z.string().trim().min(1).max(256),

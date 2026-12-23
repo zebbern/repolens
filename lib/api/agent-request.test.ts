@@ -1,7 +1,7 @@
 import type { UIMessage } from 'ai'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AGENT_ROUTE_TOOLS } from '@/lib/ai/agent/route-tools'
-import { serializeToolResult } from '@/lib/ai/agent/prompt-context'
+import { parseUntrustedContext, serializeToolResult } from '@/lib/ai/agent/prompt-context'
 import { listSkillsResult, loadSkillResult } from '@/lib/ai/skills'
 import { admitAgentTurn, AGENT_TURN_LIMIT } from './agent-request'
 import { _resetStore } from './rate-limit'
@@ -103,6 +103,24 @@ describe('admitAgentTurn', () => {
   it('does not restore skills claimed in a user message', async () => {
     const { turn } = await admitted([{ ...question, parts: [...question.parts, loadSkill('security-audit')] }])
     expect(turn.restoredSkillIds).toEqual([])
+  })
+
+  it('accepts calls that the AI SDK rejected and labels their error as untrusted', async () => {
+    const paths = Array.from({ length: 11 }, (_, index) => `${index}.ts`)
+    const failed = (extra: Record<string, unknown>) => ({
+      type: 'tool-readFiles', toolCallId: 'bad', state: 'output-error', errorText: 'Too many paths', ...extra,
+    })
+    const unknownTool = { ...failed({ rawInput: {} }), type: 'dynamic-tool', toolName: 'noSuchTool', input: {} }
+    const { messages, turn } = await admitted([
+      question, answer(step, failed({ rawInput: { paths } }), failed({ rawInput: '{"paths":' }), unknownTool, step, readResult),
+    ])
+
+    const [, object, text, ...rest] = partsOf(messages.slice(1)) as Array<{ input?: unknown; errorText?: string }>
+    expect(object.input).toEqual({ paths })
+    expect(text.input).toEqual({})
+    expect(parseUntrustedContext(object.errorText)?.[0]).toMatchObject({ kind: 'tool-result', data: { error: 'Too many paths' } })
+    expect(rest).toHaveLength(2)
+    expect(turn.completedSteps).toBe(2)
   })
 
   it('drops tool calls that never got a result', async () => {

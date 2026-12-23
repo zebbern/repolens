@@ -24,10 +24,10 @@ export interface LinkedTree {
   isRefMissing?: boolean
 }
 
-function isMissing(tree: ResolvedRepoTree): boolean {
-  return tree.status === 'partial'
-    && tree.tree.length === 0
-    && tree.failureDetails.some(detail => detail.path === '.' && detail.message === TREE_NOT_FOUND)
+/** Why the tree could not be loaded at all, or undefined when it has files. */
+function getTreeError(tree: ResolvedRepoTree): string | undefined {
+  if (tree.status !== 'partial' || tree.tree.length > 0) return undefined
+  return tree.failureDetails.find(detail => detail.path === '.')?.message
 }
 
 /** Whether a link names a ref other than the default branch. */
@@ -60,7 +60,10 @@ export async function fetchLinkedTree(
   for (let length = 1; length <= longest; length++) {
     const ref = segments.slice(0, length).join('/')
     const tree = await fetchTree(ref)
-    if (!isMissing(tree)) return { tree, ref, path: segments.slice(length).join('/') || undefined }
+    const error = getTreeError(tree)
+    if (error === undefined) return { tree, ref, path: segments.slice(length).join('/') || undefined }
+    // Any other failure says nothing about the ref, so guessing on would open the wrong one.
+    if (error !== TREE_NOT_FOUND) throw new Error(error)
   }
 
   return { tree: await fetchTree(defaultBranch), isRefMissing: true }

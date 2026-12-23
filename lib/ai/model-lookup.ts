@@ -6,16 +6,28 @@
  * "gpt-4-0613" but not "gpt-4.1", and "claude-opus-4" covers "claude-opus-4-20250514"
  * but not "claude-opus-4-8". A key without a version, such as "claude-opus", covers
  * every version that has no entry of its own.
+ *
+ * With `exact`, a key also has to cover the whole variant: "o1" matches "o1-2024-12-17"
+ * and "openai/o1", but not "o1-pro".
  */
-export function lookupByModelId<T>(table: Record<string, T>, model: string): T | undefined {
+export function lookupByModelId<T>(
+  table: Record<string, T>,
+  model: string,
+  { exact = false }: { exact?: boolean } = {},
+): T | undefined {
   // OpenRouter writes "claude-opus-4.8" where Anthropic writes "claude-opus-4-8".
   const id = model.includes('claude') ? model.replaceAll('.', '-') : model
   let best: string | undefined
   for (const key of Object.keys(table)) {
-    if (matchesModelId(id, key) && key.length > (best?.length ?? 0)) best = key
+    if (!matchesModelId(id, key) || key.length <= (best?.length ?? 0)) continue
+    if (exact && !SAME_VARIANT.test(id.slice(id.indexOf(key) + key.length))) continue
+    best = key
   }
   return best === undefined ? undefined : table[best]
 }
+
+/** What may follow a key without making it another model: dates, revisions and release stages. */
+const SAME_VARIANT = /^(?:-(?:\d+|latest|preview|exp|chat))*(?::thinking)?$/
 
 function matchesModelId(id: string, key: string): boolean {
   const start = id.indexOf(key)

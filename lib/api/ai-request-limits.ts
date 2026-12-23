@@ -13,4 +13,6 @@ export const AI_REQUEST_LIMITS = {
   textPartBytes: 128 * 1024,
   toolPartBytes: 1024 * 1024,
   aggregateMessageBytes: Math.floor(1.5 * 1024 * 1024),
+  /** Characters in the file tree sent as repository context. */
+  structureChars: 200_000,
 } as const

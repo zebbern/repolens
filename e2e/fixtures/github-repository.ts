@@ -6,6 +6,7 @@ export type GitHubFixtureScenario =
   | 'dependencies'
   | 'truncatedTree'
   | 'fileFailure'
+  | 'linkedBranch'
   | 'analysisFailures'
   | 'mediumIdb'
   | 'onDemand'
@@ -13,6 +14,8 @@ export type GitHubFixtureScenario =
   | 'pullRequest'
 
 const OWNER = 'repolens-fixtures'
+/** The only branch besides `main` in the `linkedBranch` scenario. */
+export const LINKED_BRANCH = 'feat/links'
 const TREE_SHA = '1111111111111111111111111111111111111111'
 const DEPENDENCY_NAME = 'fixture-dependency'
 const BASE_FILES = {
@@ -68,6 +71,8 @@ interface GitHubFixtureControl {
   contentStoreKey: string
   expectedSource: string
   aiRequests: string[]
+  /** Refs whose archive the browser downloaded. */
+  requestedRefs: string[]
   assertNoUnexpectedRoutes(): Promise<void>
 }
 
@@ -113,6 +118,12 @@ function filesForScenario(scenario: GitHubFixtureScenario): Record<string, strin
       'README.md': BASE_FILES['README.md'],
       'src/index.ts': BASE_FILES['src/index.ts'],
       'src/failing.ts': BASE_FILES['src/failing.ts'],
+    }
+  }
+  if (scenario === 'linkedBranch') {
+    return {
+      'README.md': BASE_FILES['README.md'],
+      'src/index.ts': `// Only on ${LINKED_BRANCH}\n${BASE_FILES['src/index.ts']}`,
     }
   }
   if (scenario === 'mediumIdb') {
@@ -165,6 +176,19 @@ function treeResponse(scenario: GitHubFixtureScenario, files: Record<string, str
   }
 }
 
+function missingTreeResponse() {
+  return {
+    status: 'partial',
+    sha: '',
+    truncated: false,
+    requestCount: 1,
+    tree: [],
+    reasons: ['fetch-failed'],
+    failureDetails: [{ path: '.', reason: 'fetch-failed', message: 'Repository tree not found.' }],
+    failedSubtrees: ['.'],
+  }
+}
+
 function pullRequest() {
   return {
     number: 7,
@@ -207,6 +231,7 @@ export async function installGitHubRepositoryFixture(
   const repositoryUrl = `https://github.com/${owner}/${repo}`
   const unexpectedRoutes: string[] = []
   const aiRequests: string[] = []
+  const requestedRefs: string[] = []
   const browserErrors: string[] = []
   const files = filesForScenario(scenario)
 
@@ -292,11 +317,14 @@ export async function installGitHubRepositoryFixture(
     }
 
     if (path === '/api/github/tree' && request.method() === 'GET') {
-      await route.fulfill(json(treeResponse(scenario, files)))
+      const isKnownRef = scenario !== 'linkedBranch'
+        || ['main', LINKED_BRANCH].includes(url.searchParams.get('sha') ?? '')
+      await route.fulfill(json(isKnownRef ? treeResponse(scenario, files) : missingTreeResponse()))
       return
     }
 
     if (path === '/api/github/zipball' && request.method() === 'POST') {
+      requestedRefs.push((request.postDataJSON() as { ref: string }).ref)
       if (scenario === 'fileFailure') {
         await route.fulfill(json({ error: { message: 'Fixture forces per-file fallback' } }, 503))
       } else {
@@ -356,6 +384,7 @@ export async function installGitHubRepositoryFixture(
     contentStoreKey: `${owner}/${repo}@${TREE_SHA}`,
     expectedSource: files['src/index.ts'],
     aiRequests,
+    requestedRefs,
     async assertNoUnexpectedRoutes() {
       expect(unexpectedRoutes, 'unexpected GitHub/dependency requests must fail the test').toEqual([])
       expect(browserErrors, 'medium-IDB browser console and page errors must fail the test').toEqual([])

@@ -9,7 +9,6 @@ import { flattenFiles } from "@/lib/code/code-index"
 import { parseShareableUrl, updateUrlState, clearUrlState } from "@/lib/export"
 import type { ViewId } from "@/lib/export/shareable-url"
 import { getRepoRef } from "@/lib/github/linked-tree"
-import { parseGitHubUrl } from "@/lib/github/parser"
 import { LandingPage } from "@/components/features/landing/landing-page"
 import { DefaultContent } from "./default-content"
 import { PREVIEW_TABS } from "./tab-config"
@@ -66,7 +65,7 @@ const SOURCE_REQUIRED_TABS = new Set(["issues", "docs", "diagram", "code", "deps
 
 export function PreviewPanel({ className }: { className?: string }) {
   const { previewUrl, selectedFilePath } = useApp()
-  const { repo, files, codeIndex, isCacheHit, coverage, linkedPath } = useRepositoryData()
+  const { repo, files, codeIndex, isCacheHit, coverage, linkedView, linkedPath } = useRepositoryData()
   const { connectRepository, disconnectRepository, renameFiles } = useRepositoryActions()
   const { isLoading: isConnecting, error: repoError, loadingStage, indexingProgress } = useRepositoryProgress()
   const { getValidProviders, isHydrated } = useAPIKeys()
@@ -101,38 +100,35 @@ export function PreviewPanel({ className }: { className?: string }) {
   }, [previewUrl, localPreviewUrl])
 
   const tabs = PREVIEW_TABS
-  const [activeTab, setActiveTab] = useState("repo")
+  // This panel is mounted again when a repository loads (see RepositoryScopedToursProvider),
+  // so what the link asked for comes from the repository provider.
+  const [activeTab, setActiveTab] = useState<string>(linkedView?.view ?? "repo")
+  const [pullNumber, setPullNumber] = useState<number | null>(linkedView?.pullNumber ?? null)
+  const [shownLinkedView, setShownLinkedView] = useState(linkedView)
+  if (linkedView !== shownLinkedView) {
+    setShownLinkedView(linkedView)
+    setPullNumber(linkedView?.pullNumber ?? null)
+    if (linkedView?.view) setActiveTab(linkedView.view)
+  }
   const [repoUrl, setRepoUrl] = useState("")
-
-  const [pullNumber, setPullNumber] = useState<number | null>(null)
-
-  // Open a repository, or what a GitHub link points to. An explicit view wins over the linked one.
-  const showLinkedPathRef = useRef(true)
-  const openRepositoryLink = useCallback((url: string, view?: ViewId) => {
-    const link = parseGitHubUrl(url)
-    const linkedView = view ?? link?.view
-    showLinkedPathRef.current = linkedView === undefined || linkedView === "code"
-    setPullNumber(link?.pullNumber ?? null)
-    if (linkedView) setActiveTab(linkedView)
-    return connectRepository(url)
-  }, [connectRepository])
 
   // Shareable URL: auto-connect from URL params on mount
   const isLinkPendingRef = useRef(false)
   const hasAutoLoaded = useRef(false)
   useEffect(() => {
-    if (!isTokenHydrated || hasAutoLoaded.current || repo) return
+    if (!isTokenHydrated || hasAutoLoaded.current || repo || isConnecting || repoError) return
     const shared = parseShareableUrl()
     if (!shared) return
     hasAutoLoaded.current = true
     queueMicrotask(() => {
       setRepoUrl(shared.repoUrl)
-      void openRepositoryLink(shared.repoUrl, shared.view)
+      void connectRepository(shared.repoUrl, shared.view)
     })
     isLinkPendingRef.current = true
-  }, [isTokenHydrated, repo, openRepositoryLink])
+  }, [isTokenHydrated, repo, isConnecting, repoError, connectRepository])
 
-  // Shareable URL: sync URL bar when what is shown changes. It keeps the opened link while connecting.
+  // Shareable URL: sync URL bar when what is shown changes. It keeps the opened link while
+  // connecting and after a failure, so that a reload tries again.
   useEffect(() => {
     if (isConnecting) {
       isLinkPendingRef.current = false
@@ -143,24 +139,27 @@ export function PreviewPanel({ className }: { className?: string }) {
         repoUrl: repo.url,
         view: activeTab as ViewId,
         ref: repo.ref,
-        file: selectedFilePath ? { ref: getRepoRef(repo), path: selectedFilePath } : undefined,
+        file: selectedFilePath ? {
+          ref: getRepoRef(repo),
+          path: selectedFilePath,
+          line: linkedPath?.path === selectedFilePath ? linkedPath.line : undefined,
+        } : undefined,
         pullNumber: pullNumber ?? undefined,
       })
-    } else if (isTokenHydrated && !isLinkPendingRef.current) {
+    } else if (isTokenHydrated && !isLinkPendingRef.current && !repoError) {
       clearUrlState()
     }
-  }, [repo, activeTab, selectedFilePath, pullNumber, isConnecting, isTokenHydrated])
+  }, [repo, activeTab, selectedFilePath, linkedPath, pullNumber, isConnecting, isTokenHydrated, repoError])
 
 
   const handleConnect = async () => {
     if (!repoUrl.trim()) return
-    await openRepositoryLink(repoUrl)
+    await connectRepository(repoUrl)
   }
 
   const handleDisconnect = () => {
     disconnectRepository()
     setRepoUrl("")
-    setPullNumber(null)
   }
 
   const handleOpenSettings = useCallback(() => {
@@ -208,13 +207,13 @@ export function PreviewPanel({ className }: { className?: string }) {
   }, [codeIndex])
   // Open the file or folder of a GitHub link as soon as the tree is known
   useEffect(() => {
-    if (!linkedPath || !showLinkedPathRef.current) return
+    if (!linkedPath || (linkedView?.view && linkedView.view !== "code")) return
     queueMicrotask(() => {
       setPendingNavigateFile(linkedPath.path)
       setPendingNavigateLine(linkedPath.line ?? null)
       setActiveTab("code")
     })
-  }, [linkedPath])
+  }, [linkedPath, linkedView])
   const handleGlobalSearchSelect = useCallback((path: string, line?: number) => {
     setShowGlobalSearch(false)
     handleNavigateToFile(path, line)
@@ -309,7 +308,7 @@ export function PreviewPanel({ className }: { className?: string }) {
               repoUrl={repoUrl}
               onRepoUrlChange={setRepoUrl}
               onConnect={handleConnect}
-              onConnectWithUrl={openRepositoryLink}
+              onConnectWithUrl={connectRepository}
               isConnecting={isConnecting}
               error={repoError}
             />

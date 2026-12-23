@@ -246,6 +246,17 @@ describe('RepositoryProvider connection isolation', () => {
       expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Showing main instead'))
     })
 
+    it('remembers the tab and pull request of a link until the repository is closed', async () => {
+      const result = await connect('https://github.com/acme/a/pull/7', ['main'])
+      expect(result.current.linkedView).toEqual({ view: 'pr-review', pullNumber: 7 })
+
+      await act(async () => { await result.current.connectRepository('https://github.com/acme/a/pull/7', 'docs') })
+      expect(result.current.linkedView).toEqual({ view: 'docs', pullNumber: 7 })
+
+      act(() => result.current.disconnectRepository())
+      expect(result.current.linkedView).toBeNull()
+    })
+
     it('warns when the linked file is not in the tree', async () => {
       const result = await connect('https://github.com/acme/a/blob/main/missing.ts', ['main'])
 

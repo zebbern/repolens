@@ -140,8 +140,10 @@ export function useFileOperations({
   // Navigate-to-file effect (e.g. from diagram clicks)
   const lastNavigatedRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!navigateToFile || navigateToFile === lastNavigatedRef.current) return
-    lastNavigatedRef.current = navigateToFile
+    // A finished navigation clears the prop, so the same file can be opened again later.
+    if (navigateToFile === lastNavigatedRef.current) return
+    lastNavigatedRef.current = navigateToFile ?? null
+    if (!navigateToFile) return
 
     const allFiles = flattenFiles(files)
     const exactFile = allFiles.find(f => f.path === navigateToFile)

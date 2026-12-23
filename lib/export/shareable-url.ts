@@ -2,7 +2,7 @@
  * Shareable URL — encode/decode repo and view state using path-based URLs.
  *
  * Canonical format: `/owner/repo?view=docs`, or GitHub's own path for what is open:
- *   `/owner/repo/tree/<ref>`, `/owner/repo/blob/<ref>/<path>`, `/owner/repo/pull/<number>`
+ *   `/owner/repo/tree/<ref>`, `/owner/repo/blob/<ref>/<path>#L<line>`, `/owner/repo/pull/<number>`
  * Legacy format:    `/?repo=https://github.com/owner/repo&view=docs`
  */
 
@@ -21,7 +21,7 @@ interface ShareableTarget extends ShareableState {
   /** Branch, tag or commit; leave out for the default branch. */
   ref?: string
   /** The file open in the Code tab. */
-  file?: { ref: string; path: string }
+  file?: { ref: string; path: string; line?: number }
   /** The pull request open in the Pull Requests tab. */
   pullNumber?: number
 }
@@ -72,7 +72,8 @@ export function buildShareableUrl(state: ShareableTarget): string {
   const base = `/${parsed.owner}/${parsed.repo}`
   // These paths open their tab by themselves, so they need no view parameter.
   if (state.view === 'code' && state.file) {
-    return new URL(`${base}/blob/${encodePath(state.file.ref)}/${encodePath(state.file.path)}`, window.location.origin).toString()
+    const line = state.file.line ? `#L${state.file.line}` : ''
+    return new URL(`${base}/blob/${encodePath(state.file.ref)}/${encodePath(state.file.path)}${line}`, window.location.origin).toString()
   }
   if (state.view === 'pr-review' && state.pullNumber !== undefined) {
     return new URL(`${base}/pull/${state.pullNumber}`, window.location.origin).toString()

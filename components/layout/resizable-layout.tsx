@@ -7,7 +7,8 @@ import { SIDEBAR_CONFIG } from '@/config/constants'
 import type { ResizableLayoutProps } from '@/types/types'
 
 interface ResizableLayoutComponentProps extends ResizableLayoutProps {
-  sidebarContent: React.ReactNode
+  /** Pass null to hide the sidebar without mounting the main content again. */
+  sidebarContent: React.ReactNode | null
   mainContent: React.ReactNode
   className?: string
 }
@@ -102,30 +103,32 @@ export function ResizableLayout({
 
   return (
     <div className={cn('flex h-full flex-1 gap-2 overflow-hidden', className)}>
-      <div 
-        ref={sidebarRef} 
-        style={{ 
-          width: `${currentWidth}px`,
-          transition: isResizing ? 'none' : 'width 0.2s ease'
-        }} 
-        className="relative shrink-0"
-      >
-        {sidebarContent}
-        <div
-          onMouseDown={handleMouseDown}
-          className={cn(
-            'absolute -right-1 top-0 h-full w-2 cursor-col-resize group z-10'
-          )}
+      {sidebarContent !== null && (
+        <div 
+          ref={sidebarRef} 
+          style={{ 
+            width: `${currentWidth}px`,
+            transition: isResizing ? 'none' : 'width 0.2s ease'
+          }} 
+          className="relative shrink-0"
         >
+          {sidebarContent}
           <div
+            onMouseDown={handleMouseDown}
             className={cn(
-              'mx-auto h-full w-px transition-colors duration-200',
-              'bg-interactive-border/0 group-hover:bg-status-info',
-              isResizing && 'bg-status-info'
+              'absolute -right-1 top-0 h-full w-2 cursor-col-resize group z-10'
             )}
-          />
+          >
+            <div
+              className={cn(
+                'mx-auto h-full w-px transition-colors duration-200',
+                'bg-interactive-border/0 group-hover:bg-status-info',
+                isResizing && 'bg-status-info'
+              )}
+            />
+          </div>
         </div>
-      </div>
+      )}
       <div className="flex-1 overflow-hidden">
         {mainContent}
       </div>

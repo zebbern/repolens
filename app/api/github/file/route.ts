@@ -12,7 +12,7 @@ const fileQuerySchema = z.object({
   owner: z.string().min(1).regex(GITHUB_NAME_RE, 'Invalid owner name'),
   name: z.string().min(1).regex(GITHUB_NAME_RE, 'Invalid repo name'),
   branch: z.string().min(1).refine(s => !s.includes('..'), 'Invalid branch name'),
-  path: z.string().min(1).refine(s => !s.includes('..'), 'Invalid path'),
+  path: z.string().min(1).refine(s => !s.split('/').includes('..'), 'Invalid path'),
 })
 
 export const GET = withGitHubCachePolicy(async function GET(request: NextRequest, token: string | undefined) {

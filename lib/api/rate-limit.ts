@@ -32,6 +32,9 @@ const DEFAULT_WINDOW_MS = 60_000
  */
 const store = new Map<string, RateLimitEntry>()
 
+/** Which window each admitted request was charged to, per bucket, as its `resetAt`. */
+const chargedWindows = new WeakMap<Request, Map<string, number>>()
+
 const CLEANUP_INTERVAL_MS = 60_000
 let lastCleanup = Date.now()
 
@@ -118,17 +121,19 @@ export function applyRateLimit(
     return response
   }
 
+  const charged = chargedWindows.get(request) ?? new Map<string, number>()
+  chargedWindows.set(request, charged.set(policy.bucket, result.resetAt))
   return null
 }
 
 /**
  * Return unused cost for a request admitted at its worst-case cost that
  * finished with less work (for example fewer upstream pages). Refunds only
- * the client's current window and never below zero.
+ * the window that was charged and never below zero.
  */
 export function refundRateLimit(request: Request, policy: RateLimitPolicy): void {
   const entry = store.get(JSON.stringify([policy.bucket, getClientIp(request)]))
-  if (!entry || entry.resetAt <= Date.now()) return
+  if (!entry || chargedWindows.get(request)?.get(policy.bucket) !== entry.resetAt) return
   entry.count = Math.max(0, entry.count - Math.max(0, policy.cost ?? 1))
 }
 

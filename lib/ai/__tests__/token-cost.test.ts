@@ -15,11 +15,18 @@ describe('getModelPricing', () => {
     ['claude-haiku-4-5-20251001', 1, 5],
     ['gemini-3.1-pro-preview', 2, 12],
     ['gemini-2.5-flash-lite', 0.1, 0.4],
+    ['gemini-2.5-flash-preview-05-20', 0.3, 2.5],
+    ['openai/gpt-5.1-chat-latest', 1.25, 10],
+    ['anthropic/claude-3.7-sonnet:thinking', 3, 15],
   ])('prices %s', (model, input, output) => {
     expect(getModelPricing(model)).toMatchObject({ input, output })
   })
 
-  it.each(['gpt-7', 'gpt-4', 'claude-opus-4-9', 'claude-sonnet-5-7', 'gemini-9-flash', 'constructor'])(
+  it.each([
+    'gpt-7', 'gpt-4', 'claude-opus-4-9', 'claude-sonnet-5-7', 'gemini-9-flash', 'constructor',
+    'openai/o1-pro', 'gpt-5.1-codex-mini', 'gpt-4o-audio-preview', 'gemini-2.0-flash-lite', 'claude-opus-4.6-fast',
+    'google/gemini-2.0-flash-exp:free',
+  ])(
     'does not guess a price for %s',
     model => expect(getModelPricing(model)).toBeNull(),
   )

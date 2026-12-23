@@ -93,4 +93,16 @@ describe('buildFileTree submodules', () => {
     expect(flattenFiles(nodes).map(node => node.path)).toEqual(['src/app.ts'])
     expect(buildFileTreeString(nodes)).toContain('sdk [submodule]')
   })
+
+  it('lists only the upper levels of a tree that is too long for an AI request', () => {
+    const files = Array.from({ length: 50 }, (_, index) => blob(`src/deep/file-${index}.ts`))
+    const nodes = buildFileTree(treeOf([dir('src'), dir('src/deep'), ...files, blob('README.md')]))
+
+    const shortened = buildFileTreeString(nodes, 300)
+    expect(shortened.length).toBeLessThanOrEqual(300)
+    expect(shortened).toContain('/deep (50 files)')
+    expect(shortened).toContain('README.md')
+    expect(buildFileTreeString(nodes)).toContain('file-49.ts')
+    expect(buildFileTreeString(nodes, 90).length).toBeLessThanOrEqual(90)
+  })
 })

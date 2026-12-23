@@ -78,13 +78,12 @@ export const config = {
     matcher: [
         /*
          * Match all request paths except for the ones starting with:
-         * - api/auth (NextAuth routes)
-         * - api (other API routes — handled by route handlers)
+         * - api/ (API routes — handled by route handlers). The slash keeps owners such as api-platform.
          * - _next/static (static files)
          * - _next/image (image optimization files)
          * - favicon.ico (favicon file)
          * - public folder
          */
-        '/((?!api/auth|api|_next/static|_next/image|favicon.ico|public/).*)',
+        '/((?!api/|_next/static|_next/image|favicon.ico|public/).*)',
     ],
 }

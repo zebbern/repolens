@@ -47,9 +47,22 @@ describe('getConversationBudget', () => {
     expect(getConversationBudget({ contextWindow: 1_000_000 }).targetBytes).toBeGreaterThan(budget.targetBytes)
   })
 
-  it('does not grow the history past a 200K window, because every tool call pays for it again', () => {
+  it('does not grow the history with a 1M window, because every tool call pays for it again', () => {
     const at200K = getConversationBudget({ contextWindow: 200_000 })
-    expect(getConversationBudget({ contextWindow: 1_000_000 }).targetBytes).toBeCloseTo(at200K.targetBytes, -1)
+    expect(getConversationBudget({ contextWindow: 1_000_000 }).targetBytes).toBe(at200K.targetBytes)
+  })
+
+  it('never keeps less history for a larger window', () => {
+    const structuralIndex = 'x'.repeat(300_000)
+    const at200K = getConversationBudget({ contextWindow: 200_000, structuralIndex })
+    expect(getConversationBudget({ contextWindow: 1_000_000, structuralIndex }).targetBytes)
+      .toBeGreaterThan(at200K.targetBytes)
+  })
+
+  it('lets the newest results use more of the window than the history', () => {
+    const budget = getConversationBudget({ contextWindow: 128_000 })
+    expect(budget.stepBytes).toBeGreaterThan(budget.targetBytes)
+    expect(budget.stepBytes).toBeLessThan(128_000 * 4)
   })
 
   it('keeps a usable minimum for very small models', () => {
@@ -58,7 +71,8 @@ describe('getConversationBudget', () => {
 })
 
 describe('compactConversation', () => {
-  const roomy = { targetBytes: 10_000_000, maxBytes: 10_000_000 }
+  const NO_LIMIT = 10_000_000
+  const roomy = { targetBytes: NO_LIMIT, stepBytes: NO_LIMIT, maxBytes: NO_LIMIT }
 
   it('returns the same messages when they fit', () => {
     const messages = [user('1'), assistant('2', step, read('a'))]
@@ -68,7 +82,7 @@ describe('compactConversation', () => {
   it('summarizes the oldest results first, keeps the newest whole, and leaves the input alone', () => {
     const messages = [user('1'), assistant('2', step, read('a'), step, read('b'), step, read('c'))]
     const before = structuredClone(messages)
-    const result = compactConversation(messages, { targetBytes: bytes(messages) - 1_000, maxBytes: 10_000_000 })
+    const result = compactConversation(messages, { targetBytes: bytes(messages) - 1_000, stepBytes: NO_LIMIT, maxBytes: NO_LIMIT })
 
     expect(outputData(result[1], 1)).toEqual(expect.stringContaining('[compacted]'))
     expect(outputData(result[1], 1)).toEqual(expect.stringContaining('a.ts'))
@@ -78,7 +92,7 @@ describe('compactConversation', () => {
 
   it('drops old results when summaries are not enough, but never the newest step', () => {
     const messages = [user('1'), assistant('2', step, read('a'), step, read('b'), step, read('c'), read('d'))]
-    const result = compactConversation(messages, { targetBytes: 1, maxBytes: 10_000_000 })
+    const result = compactConversation(messages, { targetBytes: 1, stepBytes: NO_LIMIT, maxBytes: NO_LIMIT })
 
     expect(outputData(result[1], 1)).toMatchObject({ omitted: true })
     expect(outputData(result[1], 3)).toMatchObject({ omitted: true })
@@ -88,7 +102,7 @@ describe('compactConversation', () => {
   it('shrinks the newest step only when the server would reject the request', () => {
     const messages = [user('1'), assistant('2', step, read('a'), read('b'), read('c'))]
     const maxBytes = Math.floor(bytes(messages) / 2)
-    const result = compactConversation(messages, { targetBytes: maxBytes, maxBytes })
+    const result = compactConversation(messages, { targetBytes: maxBytes, stepBytes: NO_LIMIT, maxBytes })
 
     expect(bytes(result)).toBeLessThanOrEqual(maxBytes)
     expect(outputData(result[1], 3)).toMatchObject({ content: SOURCE })
@@ -97,10 +111,44 @@ describe('compactConversation', () => {
   it('removes attachments from earlier turns when nothing else is left to shrink', () => {
     const image = { type: 'file', mediaType: 'image/png', filename: 'ui.png', url: `data:image/png;base64,${'A'.repeat(50_000)}` } as const
     const messages = [user('1', image), assistant('2', step, { type: 'text', text: 'Seen' }), user('3', image)]
-    const result = compactConversation(messages, { targetBytes: 60_000, maxBytes: 10_000_000 })
+    const result = compactConversation(messages, { targetBytes: 30_000, stepBytes: NO_LIMIT, maxBytes: NO_LIMIT })
 
     expect(result[0].parts[1]).toEqual({ type: 'text', text: '[Attachment ui.png removed to save space]' })
     expect(result[2]).toEqual(messages[2])
+  })
+
+  it('keeps the attachment a running turn is about, and does not charge the model for its file size', () => {
+    const image = { type: 'file', mediaType: 'image/png', filename: 'ui.png', url: `data:image/png;base64,${'A'.repeat(500_000)}` } as const
+    const messages = [user('1', image), assistant('2', step, read('a'), step, read('b'))]
+    expect(compactConversation(messages, { ...roomy, targetBytes: 200_000 })).toBe(messages)
+
+    const squeezed = compactConversation(messages, { ...roomy, targetBytes: 1 })
+    expect(squeezed[0]).toEqual(messages[0])
+    expect(outputData(squeezed[1], 1)).toMatchObject({ omitted: true })
+  })
+
+  it('makes room for the request limit by removing earlier attachments first', () => {
+    const image = { type: 'file', mediaType: 'image/png', filename: 'ui.png', url: `data:image/png;base64,${'A'.repeat(500_000)}` } as const
+    const messages = [user('1', image), assistant('2', step, read('a')), user('3', image)]
+    const result = compactConversation(messages, { ...roomy, maxBytes: 700_000 })
+    expect(result[0].parts[1]).toMatchObject({ type: 'text' })
+    expect(result.slice(1)).toEqual(messages.slice(1))
+  })
+
+  it('shrinks a single result that is above the limit for one part', () => {
+    const huge = read('huge', 'export const line = 1\n'.repeat(60_000))
+    expect(bytes(huge)).toBeGreaterThan(AI_REQUEST_LIMITS.toolPartBytes)
+    const result = compactConversation([user('1'), assistant('2', step, huge, read('b'))], roomy)
+    expect(bytes(result[1].parts[1])).toBeLessThan(AI_REQUEST_LIMITS.toolPartBytes)
+    expect(outputData(result[1], 2)).toMatchObject({ content: SOURCE })
+  })
+
+  it('shrinks the newest step when the model could not read it', () => {
+    const messages = [user('1'), assistant('2', step, read('a'), read('b'))]
+    const stepBytes = bytes(messages) - 1_000
+    const result = compactConversation(messages, { targetBytes: 1, stepBytes, maxBytes: NO_LIMIT })
+    expect(bytes(result)).toBeLessThanOrEqual(stepBytes)
+    expect(outputData(result[1], 2)).toMatchObject({ content: SOURCE })
   })
 
   it('drops the oldest whole turns above the message limit', () => {

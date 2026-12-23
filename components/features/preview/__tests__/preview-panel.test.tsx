@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { parseShareableUrl, updateUrlState, clearUrlState } from '@/lib/export'
+import type { ViewId } from '@/lib/export/shareable-url'
 import type { ChangeEvent } from 'react'
 
 interface LandingPageProps {
@@ -47,6 +48,7 @@ const mockFlattenFiles = vi.fn((files?: unknown) => {
   return [] as Array<{ path: string; name: string }>
 })
 const mockLinkedPath = vi.fn(() => null as null | { path: string; line?: number })
+const mockLinkedView = vi.fn(() => null as null | { view?: string; pullNumber?: number })
 const mockCoverage = vi.fn(() => null as null | {
   treeStatus: 'complete' | 'partial'
   supportedFiles: { discovered: number; loaded: number }
@@ -64,7 +66,7 @@ vi.mock('@/providers', () => ({
   useRepository: () => mockUseRepository(),
   useRepositoryData: () => {
     const r = mockUseRepository()
-    return { repo: r.repo, files: r.files, codeIndex: r.codeIndex, isCacheHit: r.isCacheHit, coverage: mockCoverage(), linkedPath: mockLinkedPath(), parsedFiles: [], codebaseAnalysis: null, failedFiles: [] }
+    return { repo: r.repo, files: r.files, codeIndex: r.codeIndex, isCacheHit: r.isCacheHit, coverage: mockCoverage(), linkedPath: mockLinkedPath(), linkedView: mockLinkedView(), parsedFiles: [], codebaseAnalysis: null, failedFiles: [] }
   },
   useRepositoryActions: () => {
     const r = mockUseRepository()
@@ -258,6 +260,7 @@ describe('PreviewPanel', () => {
     mockGetValidProviders.mockReturnValue(['openai'])
     mockCoverage.mockReturnValue(null)
     mockLinkedPath.mockReturnValue(null)
+    mockLinkedView.mockReturnValue(null)
     vi.mocked(parseShareableUrl).mockReturnValue(null)
     mockUseAPIKeys.mockReturnValue({
       getValidProviders: mockGetValidProviders,
@@ -357,52 +360,63 @@ describe('PreviewPanel', () => {
 
   describe('GitHub links', () => {
     /** Render as if the page was opened with `repoUrl`, then finish connecting. */
-    async function openLink(repoUrl: string, view?: 'docs', linkedPath: { path: string; line?: number } | null = null) {
-      vi.mocked(parseShareableUrl).mockReturnValue({ repoUrl, view })
+    async function openLink(
+      repoUrl: string,
+      linkedView: { view?: ViewId; pullNumber?: number },
+      linkedPath: { path: string; line?: number } | null = null,
+    ) {
+      vi.mocked(parseShareableUrl).mockReturnValue({ repoUrl, view: linkedView.view })
       const connectRepository = vi.fn().mockResolvedValue(true)
       mockUseRepository.mockReturnValue({ ...mockUseRepository(), connectRepository })
-      const view_ = render(<PreviewPanel />)
+      const { rerender } = render(<PreviewPanel key="no-repository" />)
       await act(async () => {})
-      expect(connectRepository).toHaveBeenCalledWith(repoUrl)
+      expect(connectRepository).toHaveBeenCalledExactlyOnceWith(repoUrl, linkedView.view)
       // Connecting has not been reported yet, so the link must still be in the address bar.
       expect(clearUrlState).not.toHaveBeenCalled()
 
+      // The provider tree mounts this panel again once the repository is known.
       mockConnectedRepository()
+      mockLinkedView.mockReturnValue(linkedView)
       mockLinkedPath.mockReturnValue(linkedPath)
-      await act(async () => view_.rerender(<PreviewPanel />))
+      await act(async () => rerender(<PreviewPanel key="owner/repo" />))
     }
 
     it('opens a linked file at its line', async () => {
-      await openLink('https://github.com/owner/repo/blob/main/src/index.ts#L7', undefined, { path: 'src/index.ts', line: 7 })
+      await openLink('https://github.com/owner/repo/blob/main/src/index.ts#L7', {}, { path: 'src/index.ts', line: 7 })
       expect(await screen.findByTestId('navigate-target')).toHaveTextContent('src/index.ts:7')
     })
 
     it('lets an explicit view win over the linked file', async () => {
-      await openLink('https://github.com/owner/repo/blob/main/src/index.ts', 'docs', { path: 'src/index.ts' })
+      await openLink('https://github.com/owner/repo/blob/main/src/index.ts', { view: 'docs' }, { path: 'src/index.ts' })
       expect(await screen.findByText('DocViewer')).toBeInTheDocument()
     })
 
     it('opens a linked pull request and names it in the address bar', async () => {
-      await openLink('https://github.com/owner/repo/pull/42')
+      await openLink('https://github.com/owner/repo/pull/42', { view: 'pr-review', pullNumber: 42 })
       expect(await screen.findByTestId('pr-review-panel')).toHaveTextContent('42')
       expect(updateUrlState).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'pr-review', pullNumber: 42 }))
     })
 
     it('opens the history for a commits link', async () => {
-      await openLink('https://github.com/owner/repo/commits/dev', undefined, { path: 'src' })
+      await openLink('https://github.com/owner/repo/commits/dev', { view: 'git-history' }, { path: 'src' })
       expect(await screen.findByTestId('git-history-panel')).toHaveTextContent('none')
     })
 
-    it('shows why a link could not be opened', async () => {
+    it('shows why a link could not be opened and keeps it for a reload', async () => {
       vi.mocked(parseShareableUrl).mockReturnValue({ repoUrl: 'https://github.com/owner/gone/pull/1' })
-      mockUseRepository.mockReturnValue({ ...mockUseRepository(), error: 'Repository not found.' } as never)
+      const connectRepository = vi.fn()
+      mockLinkedView.mockReturnValue({ view: 'pr-review', pullNumber: 1 })
+      mockUseRepository.mockReturnValue({ ...mockUseRepository(), connectRepository, error: 'Repository not found.' } as never)
       render(<PreviewPanel />)
       await act(async () => {})
       expect(screen.getByRole('alert')).toHaveTextContent('Repository not found.')
+      expect(connectRepository).not.toHaveBeenCalled()
+      expect(clearUrlState).not.toHaveBeenCalled()
     })
 
     it('shows progress instead of an empty state while a link loads', async () => {
       vi.mocked(parseShareableUrl).mockReturnValue({ repoUrl: 'https://github.com/owner/repo/pull/1' })
+      mockLinkedView.mockReturnValue({ view: 'pr-review', pullNumber: 1 })
       mockUseRepository.mockReturnValue({ ...mockUseRepository(), isLoading: true, loadingStage: 'metadata' })
       render(<PreviewPanel />)
       await act(async () => {})

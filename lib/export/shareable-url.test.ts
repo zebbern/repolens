@@ -87,6 +87,9 @@ describe('buildShareableUrl', () => {
     expect(pathFor('code')).toBe('/owner/repo/blob/main/src/a%23b.ts')
     expect(pathFor('pr-review')).toBe('/owner/repo/pull/42')
     expect(pathFor('issues')).toBe('/owner/repo?view=issues')
+
+    const file = { ...target.file, line: 10 }
+    expect(new URL(buildShareableUrl({ ...target, file, view: 'code' })).hash).toBe('#L10')
   })
 
   it('falls back to query-param format for non-GitHub URLs', () => {

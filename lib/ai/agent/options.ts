@@ -1,12 +1,13 @@
 import * as z from 'zod'
 import { SKILL_ID_SCHEMA } from '@/lib/ai/skills/types'
+import { AI_REQUEST_LIMITS } from '@/lib/api/ai-request-limits'
 
 const providerSchema = z.enum(['openai', 'google', 'anthropic', 'openrouter'])
 
 const repoContextSchema = z.object({
   name: z.string().trim().min(1).max(256),
   description: z.string().max(2_000),
-  structure: z.string().max(200_000),
+  structure: z.string().max(AI_REQUEST_LIMITS.structureChars),
 })
 
 /** Tokens the model accepts, as its provider reported them to the browser. */

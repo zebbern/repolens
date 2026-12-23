@@ -72,8 +72,7 @@ describe('fetchLinkedTree', () => {
   it('does not treat a rate limit as a missing ref', async () => {
     const limited = failed(gitHubErrorMessage('rate_limited', { resource: 'tree' }))
     const fetchTree = vi.fn(async () => limited)
-    const linked = await fetchLinkedTree({ refSegments: ['dev', 'src'] }, 'main', fetchTree)
-    expect(linked.tree).toBe(limited)
+    await expect(fetchLinkedTree({ refSegments: ['dev', 'src'] }, 'main', fetchTree)).rejects.toThrow(/rate limit/i)
     expect(fetchTree).toHaveBeenCalledOnce()
   })
 })

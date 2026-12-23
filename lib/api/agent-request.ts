@@ -2,6 +2,7 @@ import { isToolUIPart, type ToolSet, type UIMessage } from 'ai'
 import type { CallOptions } from '@/lib/ai/agent/options'
 import { listSkillsResult, loadSkillResult } from '@/lib/ai/skills'
 import { SKILL_ID_SCHEMA } from '@/lib/ai/skills/types'
+import { parseUntrustedContext, serializeToolResult } from '@/lib/ai/agent/prompt-context'
 import {
   malformedRequest,
   TRUSTED_SERVER_TOOL_NAMES,
@@ -24,6 +25,35 @@ export interface AdmittedAgentTurn {
   turn: NonNullable<CallOptions['turn']>
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => (
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+)
+
+/**
+ * Accept the tool calls that the AI SDK itself rejected in an earlier step.
+ *
+ * It reports a call with invalid input as a failed part with plain error text, and a
+ * call to an unknown tool as a `dynamic-tool` part. The strict validation refuses both,
+ * which would end the conversation, so the first is labelled as untrusted data and the
+ * second is dropped.
+ */
+function normalizeRejectedToolCalls(rawMessages: unknown): unknown {
+  if (!Array.isArray(rawMessages)) return rawMessages
+  return rawMessages.map((message: unknown) => {
+    if (!isRecord(message) || message.role !== 'assistant' || !Array.isArray(message.parts)) return message
+    return {
+      ...message,
+      parts: message.parts.flatMap((part: unknown) => {
+        if (!isRecord(part) || part.state !== 'output-error' || typeof part.type !== 'string') return [part]
+        if (part.type === 'dynamic-tool') return []
+        if (!part.type.startsWith('tool-') || typeof part.errorText !== 'string') return [part]
+        if (parseUntrustedContext(part.errorText)) return [part]
+        return [{ ...part, errorText: serializeToolResult({ error: part.errorText }) }]
+      }),
+    }
+  })
+}
+
 /**
  * Make replayed tool parts safe to send to a model.
  *
@@ -43,7 +73,11 @@ function sanitizeToolParts(messages: UIMessage[]): { messages: UIMessage[]; rest
     parts: message.parts.flatMap((part): UIMessage['parts'] => {
       if (part.type === 'dynamic-tool' || !isToolUIPart(part)) return [part]
       if (part.state === 'input-streaming' || part.state === 'input-available') return []
-      if (!TRUSTED_SERVER_TOOL_NAMES.has(part.type.slice(5))) return [part]
+      if (!TRUSTED_SERVER_TOOL_NAMES.has(part.type.slice(5))) {
+        if (part.state !== 'output-error' || part.input !== undefined) return [part]
+        // Providers accept only an object, and rejected input can be any text.
+        return [{ ...part, input: isRecord(part.rawInput) ? part.rawInput : {} }]
+      }
       if (message.role !== 'assistant' || part.state !== 'output-available') return []
 
       const call = {
@@ -82,7 +116,7 @@ export async function admitAgentTurn(
   rawMessages: unknown,
   tools: ToolSet,
 ): Promise<AIRequestResult<AdmittedAgentTurn>> {
-  const validated = await validateBoundedUIMessages(rawMessages, tools)
+  const validated = await validateBoundedUIMessages(normalizeRejectedToolCalls(rawMessages), tools)
   if (!validated.success) return validated
 
   const { messages, restoredSkillIds } = sanitizeToolParts(validated.data)

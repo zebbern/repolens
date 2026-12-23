@@ -3,6 +3,7 @@ import * as z from 'zod'
 import { repoLensAgent } from '@/lib/ai/agent'
 import { CONTEXT_WINDOW_SCHEMA } from '@/lib/ai/agent/options'
 import { AGENT_ROUTE_TOOLS } from '@/lib/ai/agent/route-tools'
+import { createStepUsageReporter } from '@/lib/ai/message-usage'
 import { SKILL_ID_SCHEMA } from '@/lib/ai/skills/types'
 import { aiRequestSchemaError, readBoundedAIRequest } from '@/lib/api/ai-request'
 import { AI_REQUEST_LIMITS } from '@/lib/api/ai-request-limits'
@@ -61,18 +62,7 @@ export async function POST(req: NextRequest) {
           `[AI] Step ${stepNumber}: ${toolCalls?.length ?? 0} tool calls, ${usage?.totalTokens ?? 0} tokens`,
         )
       },
-      messageMetadata: ({ part }) => {
-        if (part.type === 'finish') {
-          return {
-            usage: {
-              inputTokens: part.totalUsage.inputTokens ?? 0,
-              outputTokens: part.totalUsage.outputTokens ?? 0,
-              totalTokens: part.totalUsage.totalTokens ?? 0,
-            },
-            model: parsed.data.model,
-          }
-        }
-      },
+      messageMetadata: createStepUsageReporter(parsed.data.model, turn.completedSteps),
     })
   } catch (error) {
     console.error('Chat API error:', error instanceof Error ? error.message : 'Unknown error')

@@ -31,7 +31,8 @@ import {
 import { memo, useState, useMemo, Suspense } from "react"
 import type { UIMessage, ToolUIPart as AiToolUIPart, DynamicToolUIPart } from "ai"
 import { isToolUIPart, isFileUIPart, getToolName } from "ai"
-import { formatTokenCount, formatModelName, estimateCost, formatCost } from "@/lib/ai/token-cost"
+import { getMessageUsage } from "@/lib/ai/message-usage"
+import { formatTokenCount, formatModelName, formatCost } from "@/lib/ai/token-cost"
 import { TOOL_RENDERERS } from "./tool-renderers"
 
 // ---------------------------------------------------------------------------
@@ -426,29 +427,25 @@ function groupMessageParts(parts: MessagePart[]): PartGroup[] {
 // Per-message token usage badge
 // ---------------------------------------------------------------------------
 
-interface MessageUsageMetadata {
-  usage?: { inputTokens: number; outputTokens: number; totalTokens: number }
-  model?: string
-}
+function MessageTokenBadge({ message }: { message: UIMessage }) {
+  const usage = getMessageUsage(message)
+  if (!usage) return null
 
-function MessageTokenBadge({ metadata }: { metadata: MessageUsageMetadata }) {
-  const { usage, model } = metadata
-  if (!usage || (usage.inputTokens === 0 && usage.outputTokens === 0)) return null
-
-  const total = usage.inputTokens + usage.outputTokens
-  const cost = model ? estimateCost(model, usage.inputTokens, usage.outputTokens) : null
+  const { model, cost, inputTokens, outputTokens, modelCalls } = usage
 
   return (
     <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground select-none">
       {model && <span>{formatModelName(model)}</span>}
       {model && <span className="opacity-40">·</span>}
-      <span title={`In: ${formatTokenCount(usage.inputTokens)} · Out: ${formatTokenCount(usage.outputTokens)}`}>
-        {formatTokenCount(total)} tokens
+      <span
+        title={`In: ${formatTokenCount(inputTokens)} · Out: ${formatTokenCount(outputTokens)} · Model calls: ${modelCalls}`}
+      >
+        {formatTokenCount(inputTokens + outputTokens)} tokens
       </span>
       {cost !== null && (
         <>
           <span className="opacity-40">·</span>
-          <span title="Estimated cost">~{formatCost(cost)}</span>
+          <span title="Estimated cost, before cache discounts">~{formatCost(cost)}</span>
         </>
       )}
     </div>
@@ -552,9 +549,7 @@ export const ChatMessage = memo(function ChatMessage({ message, className }: Cha
           return null
         })}
 
-        {!isUser && (message as { metadata?: MessageUsageMetadata }).metadata?.usage && (
-          <MessageTokenBadge metadata={(message as { metadata?: MessageUsageMetadata }).metadata!} />
-        )}
+        {!isUser && <MessageTokenBadge message={message} />}
       </div>
     </div>
   )

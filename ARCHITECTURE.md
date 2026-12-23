@@ -140,7 +140,7 @@ graph TD
 
 | Context | Interface | Contents | Update Frequency |
 | ------- | --------- | -------- | ---------------- |
-| **RepositoryDataCtx** | `RepositoryDataContextType` | `repo`, `files`, `parsedFiles`, `codeIndex`, `codebaseAnalysis`, `failedFiles`, `isCacheHit`, `repositorySession`, `coverage` | Rare — stable after load completes |
+| **RepositoryDataCtx** | `RepositoryDataContextType` | `repo`, `files`, `parsedFiles`, `codeIndex`, `codebaseAnalysis`, `analysisUnavailable`, `failedFiles`, `isCacheHit`, `repositorySession`, `coverage` | Rare — stable after load completes |
 | **RepositoryActionsCtx** | `RepositoryActionsContextType` | `connectRepository`, `disconnectRepository`, `loadFileContent`, `getFileByPath`, `updateCodeIndex` (takes a `CodeIndexUpdate`: a `CodeIndex` or an updater `(current) => CodeIndex` applied to the latest index), `pinFile`, `unpinFile`, `clearPins`, `renameFiles`, `getPinnedContents`, `getTabCache`, `setTabCache`, `setSearchState`, `setModifiedContents`, `setOriginalContents`, `getFileContent`, `getRepositorySession`, `isRepositorySessionCurrent` | Low — memoized callbacks; some (`getFileContent`, `loadFileContent`, `getFileByPath`, `getPinnedContents`, `pinFile`, `connectRepository`) are recreated when the file tree, index, edits, pins, or GitHub token change |
 | **RepositoryProgressCtx** | `RepositoryProgressContextType` | `isLoading`, `error`, `indexingProgress`, `searchState`, `modifiedContents`, `originalContents`, `loadingStage`, `contentAvailability`, `contentLoadingStats`, `pinnedFiles`, `isPinned` | Frequent — updates during indexing, search, and pin changes |
 
@@ -799,7 +799,7 @@ The initial repository context built by `buildStructuralIndexAsync()` favors a c
 
 ### Multi-Phase Code Analysis
 
-`analyzeCodebase()` runs a 5-phase pipeline (per-file analysis → dependency graph → circular detection → topology → framework detection) producing a `FullAnalysis` object that powers both diagrams and structural scanning. The analysis is computed after indexing completes and again whenever `codeIndex` changes (debounced by 50ms), and stored in `RepositoryProvider`; a new index aborts the superseded run. The analyzer yields to the event loop after each 50-file batch and between graph phases, and reuses per-file results for unchanged `IndexedFile` records while the indexed path set is the same, so re-analysis after an edit only re-extracts the edited files.
+`analyzeCodebase()` runs a 5-phase pipeline (per-file analysis → dependency graph → circular detection → topology → framework detection) producing a `FullAnalysis` object that powers both diagrams and structural scanning. The analysis is computed after indexing completes and again whenever `codeIndex` changes (debounced by 50ms), and stored in `RepositoryProvider`; a new index aborts the superseded run. Lazy repositories are not analyzed, because that would download every file: `analysisUnavailable` is then `'on-demand'`, or `'failed'` after an error, and the Repo and Diagram tabs show the reason. The analyzer yields to the event loop after each 50-file batch and between graph phases, and reuses per-file results for unchanged `IndexedFile` records while the indexed path set is the same, so re-analysis after an edit only re-extracts the edited files.
 
 ### Proxy URL Rewriting
 

@@ -54,6 +54,7 @@ import { POST as docsRoute } from '@/app/api/docs/generate/route'
 import { POST as changelogRoute } from '@/app/api/changelog/generate/route'
 import { createAgentTransport } from '@/lib/ai/agent-transport'
 import { serializeToolResult } from '@/lib/ai/agent/prompt-context'
+import { getMessageUsage } from '@/lib/ai/message-usage'
 import { _resetStore } from '@/lib/api/rate-limit'
 
 const repoContext = { name: 'acme/app', description: 'Example', structure: 'src/' }
@@ -171,6 +172,26 @@ describe('agent tool loop', () => {
     },
     30_000,
   )
+
+  it('counts the tokens of every model call of a turn, also those of one request', async () => {
+    model.reply = call => {
+      if (call === 1) return [callTool('s1', 'loadSkill', { skillId: 'security-audit' })]
+      return call <= 4 ? [readFile(`f${call}`)] : say(`Answer ${call}`)
+    }
+    const { chat, statuses, send } = startChat('chat')
+
+    await send('Audit this')
+    await settled(chat, 'Answer 5')
+    await send('And now?')
+    await settled(chat, 'Answer 6')
+
+    expect(statuses).toHaveLength(5)
+    const answers = chat.messages.filter(message => message.role === 'assistant')
+    expect(answers.map(answer => getMessageUsage(answer))).toMatchObject([
+      { model: 'gpt-5', modelCalls: 5, inputTokens: 5, outputTokens: 5, contextTokens: 2 },
+      { model: 'gpt-5', modelCalls: 1, inputTokens: 1, outputTokens: 1, contextTokens: 2 },
+    ])
+  })
 
   it('keeps loaded skill instructions and tools after browser tool calls', async () => {
     model.reply = call => {

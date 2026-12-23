@@ -43,18 +43,19 @@ export function ExportMenu() {
 
   const hasData = Boolean(repo && codeIndex.totalFiles > 0)
 
-  // Use provider-level analysis instead of computing locally.
+  // The scan also runs without an analysis, which a very large repository never gets. A report
+  // without a scan would say that there are no findings.
   const getAnalysisData = useCallback(async (): Promise<{
     analysis: FullAnalysis | null
     scanResults: ScanResults | null
     summary: ProjectSummary | null
   }> => {
-    if (!codeIndex || codeIndex.totalFiles === 0 || !codebaseAnalysis) {
+    if (codeIndex.totalFiles === 0) {
       return { analysis: null, scanResults: null, summary: null }
     }
 
     const scanResults = await scanInWorker(codeIndex, codebaseAnalysis)
-    const summary = generateProjectSummary(codebaseAnalysis, codeIndex).data
+    const summary = codebaseAnalysis ? generateProjectSummary(codebaseAnalysis, codeIndex).data : null
     return { analysis: codebaseAnalysis, scanResults, summary }
   }, [codeIndex, codebaseAnalysis])
 

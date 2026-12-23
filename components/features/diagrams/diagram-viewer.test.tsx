@@ -14,11 +14,13 @@ const diagramHarness = vi.hoisted(() => ({
   repositorySession: { id: 1 },
   generateDiagram: vi.fn(),
   tabCache: new Map<string, unknown>(),
+  analysisUnavailable: null as 'on-demand' | 'failed' | null,
 }))
 
 vi.mock('@/providers', () => ({
   useRepositoryData: () => ({
-    codebaseAnalysis: {
+    analysisUnavailable: diagramHarness.analysisUnavailable,
+    codebaseAnalysis: diagramHarness.analysisUnavailable ? null : {
       files: new Map([['src/index.ts', { types: [], classes: [], jsxComponents: [] }]]),
       graph: { edges: new Map(), reverseEdges: new Map(), circular: [], externalDeps: new Map() },
       topology: { entryPoints: [], hubs: [], connectors: [], leafNodes: [], orphans: [], clusters: [], maxDepth: 0 },
@@ -83,6 +85,17 @@ describe('DiagramViewer failed diagram handling', () => {
     diagramHarness.repositorySession = { id: 1 }
     diagramHarness.generateDiagram.mockReset()
     diagramHarness.tabCache.clear()
+    diagramHarness.analysisUnavailable = null
+  })
+
+  it('explains a skipped analysis instead of waiting for it, and offers no diagram', () => {
+    diagramHarness.analysisUnavailable = 'on-demand'
+    render(<DiagramViewer files={files} codeIndex={codeIndex} />)
+
+    expect(screen.getByRole('heading', { name: 'Not available for a repository this large' })).toBeInTheDocument()
+    expect(screen.queryByText('Analyzing codebase...')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Architecture' })).not.toBeInTheDocument()
+    expect(diagramHarness.generateDiagram).not.toHaveBeenCalled()
   })
 
   it('removes a tab after its Mermaid renderer confirms failure and returns to Overview', async () => {

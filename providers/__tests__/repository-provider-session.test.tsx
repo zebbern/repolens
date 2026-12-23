@@ -841,4 +841,37 @@ describe('RepositoryProvider B5 analysis scheduling', () => {
     })
     expect(result.current.codebaseAnalysis).toBe(latest)
   })
+
+  it('reports a failed analysis until a later one succeeds', async () => {
+    vi.useFakeTimers()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const recovered = { primaryLanguage: 'recovered' } as FullAnalysis
+    vi.mocked(analyzeCodebase)
+      .mockRejectedValueOnce(new Error('Content unavailable for indexed files'))
+      .mockResolvedValue(recovered)
+    vi.mocked(fetchRepoViaProxy).mockResolvedValue(repo('a'))
+    vi.mocked(fetchTreeViaProxy).mockResolvedValue(tree('a'))
+    vi.mocked(startIndexing).mockImplementation(async (_repo, _files, _sha, _signal, callbacks) => {
+      callbacks.setCodeIndex(batchIndexFiles(createEmptyIndex(), [{ path: 'a.ts', content: 'export const a = 1' }]))
+      callbacks.setIndexingProgress({ current: 1, total: 1, isComplete: true })
+    })
+
+    const { result } = renderHook(() => useRepository(), { wrapper })
+    await act(async () => {
+      await result.current.connectRepository('https://github.com/acme/a')
+    })
+    expect(result.current.analysisUnavailable).toBeNull()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(result.current.analysisUnavailable).toBe('failed')
+    expect(logged).toHaveBeenCalledWith('Codebase analysis failed:', expect.any(Error))
+
+    await act(async () => {
+      result.current.updateCodeIndex(current => batchIndexFiles(current, [{ path: 'a.ts', content: 'export const a = 2' }]))
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(result.current.analysisUnavailable).toBeNull()
+    expect(result.current.codebaseAnalysis).toBe(recovered)
+    logged.mockRestore()
+  })
 })

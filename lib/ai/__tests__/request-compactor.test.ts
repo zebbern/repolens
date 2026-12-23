@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
 import { AI_REQUEST_LIMITS } from '@/lib/api/ai-request-limits'
 import { parseUntrustedContext, serializeToolResult } from '../agent/prompt-context'
+import { MAX_IMAGE_DATA_URL_CHARS, MAX_IMAGES } from '../image-attachment'
 import { compactConversation, getConversationBudget } from '../request-compactor'
 
 const SOURCE = 'export function run() {}\n'.repeat(2_000)
@@ -33,6 +34,15 @@ function outputData(message: UIMessage, partIndex: number): unknown {
 }
 
 describe('getConversationBudget', () => {
+  it('leaves room for a full set of images beside the largest repository context', () => {
+    const { maxBytes } = getConversationBudget({
+      structuralIndex: 'x'.repeat(500_000),
+      pinnedContext: 'x'.repeat(200_000),
+      repoContext: { structure: 'x'.repeat(AI_REQUEST_LIMITS.structureChars) },
+    })
+    expect(MAX_IMAGES * MAX_IMAGE_DATA_URL_CHARS).toBeLessThan(maxBytes - 128 * 1024)
+  })
+
   it('leaves room for the other request fields', () => {
     const small = getConversationBudget({ contextWindow: 10_000_000 })
     const large = getConversationBudget({ contextWindow: 10_000_000, structuralIndex: 'x'.repeat(1_000_000) })

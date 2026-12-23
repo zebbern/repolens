@@ -19,6 +19,7 @@ import { buildFileTreeString } from "@/lib/github/fetcher"
 import { downloadFile } from "@/lib/export"
 import { buildStructuralIndexAsync } from "@/lib/ai/structural-index"
 import { createAgentTransport } from "@/lib/ai/agent-transport"
+import { getConversationUsage } from "@/lib/ai/message-usage"
 import { getMaxIndexBytesForModel, getModelContextWindow } from "@/lib/ai/providers"
 import { serializeToolResult } from "@/lib/ai/agent/prompt-context"
 import { handleToolCall, type AddToolOutputFn } from "@/lib/ai/tool-call-handler"
@@ -270,17 +271,7 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
     }
   }, [])
 
-  // Extract cumulative token usage from the last assistant message metadata
-  const tokenUsage = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i]
-      if (msg.role === 'assistant' && (msg as { metadata?: { usage?: { inputTokens: number; outputTokens: number } } }).metadata?.usage) {
-        const usage = (msg as { metadata?: { usage?: { inputTokens: number; outputTokens: number } } }).metadata!.usage!
-        return usage
-      }
-    }
-    return null
-  }, [messages])
+  const conversationUsage = useMemo(() => getConversationUsage(messages), [messages])
 
   const handleSubmit = async () => {
     const hasText = input.trim().length > 0
@@ -471,8 +462,8 @@ export function ChatSidebar({ className, onCollapse }: { className?: string; onC
       {/* Token Usage */}
       {selectedModel && (
         <TokenUsageFooter
-          inputTokens={tokenUsage?.inputTokens ?? 0}
-          outputTokens={tokenUsage?.outputTokens ?? 0}
+          contextTokens={conversationUsage.contextTokens}
+          cost={conversationUsage.cost}
           model={selectedModel.id}
           contextLength={selectedModel.contextLength}
         />

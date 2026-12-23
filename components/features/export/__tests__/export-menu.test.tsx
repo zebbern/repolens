@@ -2,30 +2,21 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
+const repositoryData = vi.hoisted(() => ({
+  repo: {
+    fullName: 'owner/repo',
+    url: 'https://github.com/owner/repo',
+  },
+  codeIndex: {
+    totalFiles: 10,
+    files: new Map(),
+  },
+  codebaseAnalysis: { files: new Map() } as object | null,
+}))
+
 // Mock providers
 vi.mock('@/providers', () => ({
-  useRepository: () => ({
-    repo: {
-      fullName: 'owner/repo',
-      url: 'https://github.com/owner/repo',
-    },
-    codeIndex: {
-      totalFiles: 10,
-      files: new Map(),
-    },
-    codebaseAnalysis: { files: new Map() },
-  }),
-  useRepositoryData: () => ({
-    repo: {
-      fullName: 'owner/repo',
-      url: 'https://github.com/owner/repo',
-    },
-    codeIndex: {
-      totalFiles: 10,
-      files: new Map(),
-    },
-    codebaseAnalysis: { files: new Map() },
-  }),
+  useRepositoryData: () => repositoryData,
   useRepositoryActions: () => ({
     getTabCache: () => undefined,
     setTabCache: () => {},
@@ -69,11 +60,27 @@ vi.mock('sonner', () => ({
   },
 }))
 
+import { scanInWorker } from '@/lib/code/issue-scanner'
 import { ExportMenu } from '../export-menu'
 
 describe('ExportMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    repositoryData.codebaseAnalysis = { files: new Map() }
+  })
+
+  it('scans a repository that has no analysis, so the report does not look clean', async () => {
+    repositoryData.codebaseAnalysis = null
+    const user = userEvent.setup()
+    render(<ExportMenu />)
+
+    await user.click(screen.getByTitle('Export & Share'))
+    await user.click(screen.getByText('Download Markdown'))
+
+    expect(scanInWorker).toHaveBeenCalledWith(repositoryData.codeIndex, null)
+    expect(mockExportToMarkdown).toHaveBeenCalledWith(
+      repositoryData.repo, repositoryData.codeIndex, null, expect.objectContaining({ issues: [] }), null,
+    )
   })
 
   it('renders the export trigger button', () => {

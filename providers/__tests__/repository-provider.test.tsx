@@ -288,5 +288,6 @@ describe('B5 lazy-tier analysis gate', () => {
 
     expect(mockAnalyze).not.toHaveBeenCalled()
     expect(result.current.codebaseAnalysis).toBeNull()
+    expect(result.current.analysisUnavailable).toBe('on-demand')
   })
 })

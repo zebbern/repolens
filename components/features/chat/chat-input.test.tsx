@@ -1,12 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
+import { createImageAttachment } from '@/lib/ai/image-attachment'
 import { ChatInput } from './chat-input'
 
 // Mock the ModelSelector since it depends on APIKeysProvider context
 vi.mock('./model-selector', () => ({
   ModelSelector: () => <button data-testid="model-selector">Select model</button>,
 }))
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn() } }))
+vi.mock('@/lib/ai/image-attachment', () => ({ MAX_IMAGES: 4, createImageAttachment: vi.fn() }))
+
+const attachment = { type: 'file', mediaType: 'image/webp', filename: 'ui.png', url: 'data:image/webp;base64,AA' } as const
+
+function dropFiles(...files: File[]) {
+  const form = screen.getByPlaceholderText('Ask about the codebase...').closest('form')!
+  fireEvent.drop(form, { dataTransfer: { files } })
+}
 
 describe('ChatInput', () => {
   const defaultProps = {
@@ -152,5 +164,52 @@ describe('ChatInput', () => {
     )
 
     expect(screen.getByTestId('skill-picker')).toBeInTheDocument()
+  })
+
+  it('does not send a question while its image is still being prepared', async () => {
+    let finish = (_: typeof attachment) => {}
+    vi.mocked(createImageAttachment).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const onSubmit = vi.fn()
+    const onImageAttach = vi.fn()
+    render(<ChatInput {...defaultProps} value="What is this?" onSubmit={onSubmit} onImageAttach={onImageAttach} />)
+
+    dropFiles(new File(['x'], 'ui.png', { type: 'image/png' }))
+    const send = screen.getByRole('button', { name: 'Send message' })
+    await waitFor(() => expect(send).toBeDisabled())
+    fireEvent.submit(send.closest('form')!)
+    expect(onSubmit).not.toHaveBeenCalled()
+    dropFiles(new File(['x'], 'second.png', { type: 'image/png' }))
+    expect(toast.info).toHaveBeenCalledWith('Still preparing the previous image')
+
+    finish(attachment)
+    await waitFor(() => expect(onImageAttach).toHaveBeenCalledWith([attachment]))
+    expect(createImageAttachment).toHaveBeenCalledTimes(1)
+    expect(send).toBeEnabled()
+  })
+
+  it('attaches the readable images and names the ones it cannot use', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(createImageAttachment)
+      .mockRejectedValueOnce(new Error('The browser cannot read this image'))
+      .mockResolvedValueOnce(attachment)
+    const onImageAttach = vi.fn()
+    render(<ChatInput {...defaultProps} onImageAttach={onImageAttach} />)
+
+    const huge = new File(['x'], 'huge.png', { type: 'image/png' })
+    Object.defineProperty(huge, 'size', { value: 21 * 1024 * 1024 })
+    dropFiles(
+      new File(['x'], 'notes.txt', { type: 'text/plain' }),
+      huge,
+      new File(['x'], 'broken.png', { type: 'image/png' }),
+      new File(['x'], 'ui.png', { type: 'image/png' }),
+    )
+
+    await waitFor(() => expect(onImageAttach).toHaveBeenCalledWith([attachment]))
+    expect(vi.mocked(toast.error).mock.calls.flat()).toEqual([
+      '"notes.txt" is not an image',
+      '"huge.png" exceeds the 20 MB limit',
+      '"broken.png" could not be attached',
+    ])
+    logged.mockRestore()
   })
 })

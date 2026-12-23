@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { ProjectSummaryPanel } from './project-summary'
 import type { ProjectSummary } from '@/lib/diagrams/diagram-data'
@@ -22,8 +22,13 @@ const summary: ProjectSummary = {
   healthIssues: [],
 }
 
+const repositoryData = vi.hoisted(() => ({
+  codebaseAnalysis: {} as object | null,
+  analysisUnavailable: null as 'on-demand' | 'failed' | null,
+}))
+
 vi.mock('@/providers', () => ({
-  useRepositoryData: () => ({ codebaseAnalysis: {} }),
+  useRepositoryData: () => repositoryData,
 }))
 
 vi.mock('@/lib/diagrams/diagram-data', async () => {
@@ -34,6 +39,31 @@ vi.mock('@/lib/diagrams/diagram-data', async () => {
 function renderSummary() {
   return render(<ProjectSummaryPanel codeIndex={{} as never} />)
 }
+
+beforeEach(() => {
+  repositoryData.codebaseAnalysis = {}
+  repositoryData.analysisUnavailable = null
+})
+
+describe('ProjectSummaryPanel without an analysis', () => {
+  it('shows progress while the analysis runs', () => {
+    repositoryData.codebaseAnalysis = null
+    renderSummary()
+    expect(screen.getByText('Analyzing codebase...')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['on-demand', 'Not available for a repository this large', /From 250 MB on, RepoLens loads a file only when it is opened/],
+    ['failed', 'The analysis failed', /Reload the page to try again/],
+  ] as const)('says why there is none: %s', (reason, title, explanation) => {
+    repositoryData.codebaseAnalysis = null
+    repositoryData.analysisUnavailable = reason
+    renderSummary()
+    expect(screen.queryByText('Analyzing codebase...')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(explanation)
+  })
+})
 
 describe('ProjectSummaryPanel disclosure controls', () => {
   it.each([

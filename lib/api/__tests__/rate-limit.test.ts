@@ -167,6 +167,18 @@ describe('refundRateLimit', () => {
     expect(applyRateLimit(req, policy)?.status).toBe(429)
   })
 
+  it('does not charge rejected requests, so a refund makes room again', () => {
+    const req = makeRequest({ 'x-forwarded-for': '7.7.7.9' })
+    const policy = { bucket: '/api/test', limit: 10, cost: 6 }
+
+    expect(applyRateLimit(req, policy)).toBeNull()
+    expect(applyRateLimit(req, policy)?.status).toBe(429)
+    expect(applyRateLimit(req, policy)?.status).toBe(429)
+    refundRateLimit(req, { ...policy, cost: 5 })
+
+    expect(applyRateLimit(req, policy)).toBeNull()
+  })
+
   it('only refunds the client that was charged', () => {
     const policy = { bucket: '/api/test', limit: 10 }
     const charged = makeRequest({ 'x-forwarded-for': '8.8.8.8' })

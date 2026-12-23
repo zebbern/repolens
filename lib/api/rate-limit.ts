@@ -48,7 +48,9 @@ function cleanupExpiredEntries(): void {
 }
 
 /**
- * Check whether the given IP is within its rate limit window.
+ * Check whether the given IP is within its rate limit window. A rejected request
+ * does no work, so it is not charged; otherwise one rejected high-cost request
+ * would keep blocking the client after earlier requests are refunded.
  */
 export function rateLimit(
   identity: string,
@@ -61,28 +63,17 @@ export function rateLimit(
 
   cleanupExpiredEntries()
 
-  const existing = store.get(key)
-
-  // First request or window expired — start a new window
-  if (!existing || existing.resetAt <= now) {
-    const resetAt = now + windowMs
-    const cost = Math.max(1, policy.cost ?? 1)
-    store.set(key, { count: cost, resetAt })
-    return { allowed: cost <= limit, remaining: Math.max(0, limit - cost), resetAt }
+  let entry = store.get(key)
+  if (!entry || entry.resetAt <= now) {
+    entry = { count: 0, resetAt: now + windowMs }
+    store.set(key, entry)
   }
 
-  // Within window — increment
-  existing.count += Math.max(1, policy.cost ?? 1)
+  const cost = Math.max(1, policy.cost ?? 1)
+  const allowed = entry.count + cost <= limit
+  if (allowed) entry.count += cost
 
-  if (existing.count > limit) {
-    return { allowed: false, remaining: 0, resetAt: existing.resetAt }
-  }
-
-  return {
-    allowed: true,
-    remaining: limit - existing.count,
-    resetAt: existing.resetAt,
-  }
+  return { allowed, remaining: Math.max(0, limit - entry.count), resetAt: entry.resetAt }
 }
 
 /**

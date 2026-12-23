@@ -7,8 +7,8 @@ const TOO_LARGE = Math.ceil(MAX_IMAGE_DATA_URL_CHARS * 0.75) + 100
 const browser = {
   readable: true,
   writesWebp: true,
-  /** Encoded size for a canvas of this width. */
-  encodedBytes: (_width: number): number => 1_000,
+  /** Encoded size for a canvas of this width at this quality. */
+  encodedBytes: (_width: number, _quality: number): number => 1_000,
 }
 const encoded: Array<{ type: string; quality: number; width: number; height: number }> = []
 
@@ -36,7 +36,7 @@ describe('createImageAttachment', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, done, type, quality) {
       encoded.push({ type: type!, quality: quality!, width: this.width, height: this.height })
       const written = type === 'image/webp' && !browser.writesWebp ? 'image/png' : type
-      done(new Blob([new Uint8Array(browser.encodedBytes(this.width))], { type: written }))
+      done(new Blob([new Uint8Array(browser.encodedBytes(this.width, quality!))], { type: written }))
     })
   })
 
@@ -51,13 +51,21 @@ describe('createImageAttachment', () => {
     expect(encoded).toEqual([])
   })
 
+  it('lowers the quality before the size, so text in a screenshot stays readable', async () => {
+    browser.encodedBytes = (_width, quality) => quality > 0.3 ? TOO_LARGE : 1_000
+    await createImageAttachment(imageFile('image/png', TOO_LARGE))
+
+    expect(encoded.map(({ width, quality }) => [width, quality])).toEqual([[2_048, 0.8], [2_048, 0.5], [2_048, 0.3]])
+  })
+
   it('shrinks a large image only as far as needed', async () => {
     browser.encodedBytes = width => width > 1_100 ? TOO_LARGE : 1_000
     const part = await createImageAttachment(imageFile('image/png', TOO_LARGE))
 
     expect(part.mediaType).toBe('image/webp')
     expect(part.url.length).toBeLessThanOrEqual(MAX_IMAGE_DATA_URL_CHARS)
-    expect(encoded.map(({ width, height }) => [width, height])).toEqual([[2_048, 1_024], [1_568, 784], [1_568, 784], [1_024, 512]])
+    expect(encoded.at(-2)).toMatchObject({ width: 1_568, height: 784 })
+    expect(encoded.at(-1)).toMatchObject({ width: 1_024, height: 512 })
   })
 
   it('converts a small image that providers do not accept', async () => {

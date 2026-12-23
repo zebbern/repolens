@@ -12,13 +12,15 @@ export const MAX_IMAGE_DATA_URL_CHARS = 240_000
 const SUPPORTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 /**
- * Tried in order until the image is small enough. Quality goes before size, because text in a
- * screenshot stays readable longer. Models scale images above the first size down themselves.
+ * Tried in order until the image is small enough. Quality goes before size: code in a 4K
+ * screenshot is clearer at 2048 px and quality 0.3 than at 1568 px and 0.7, and at 1024 px
+ * similar characters can no longer be told apart. The last two steps are for photos.
  */
 const SHRINK_STEPS = [
   { maxEdge: 2048, quality: 0.8 },
-  { maxEdge: 1568, quality: 0.7 },
-  { maxEdge: 1568, quality: 0.4 },
+  { maxEdge: 2048, quality: 0.5 },
+  { maxEdge: 2048, quality: 0.3 },
+  { maxEdge: 1568, quality: 0.25 },
   { maxEdge: 1024, quality: 0.6 },
   { maxEdge: 768, quality: 0.5 },
 ] as const

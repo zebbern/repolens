@@ -89,7 +89,7 @@ describe('ComparisonProvider', () => {
     })
     const before = result.current.getRepoList
 
-    await act(async () => { await result.current.addRepo('test/repo') })
+    await act(async () => { await result.current.addRepo('https://github.com/test/repo') })
 
     expect(result.current.getRepoList).not.toBe(before)
     expect(result.current.getRepoList().map(repo => repo.id)).toEqual(['test/repo'])

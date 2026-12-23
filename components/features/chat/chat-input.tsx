@@ -1,14 +1,34 @@
-import { type KeyboardEvent, type ReactNode, type DragEvent, type ClipboardEvent, useRef, useCallback, useEffect } from 'react'
+import { type KeyboardEvent, type ReactNode, type DragEvent, type ClipboardEvent, useRef, useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ArrowUp, ImagePlus, Loader2, Square, X } from 'lucide-react'
+import { createImageAttachment, MAX_IMAGES } from '@/lib/ai/image-attachment'
 import { cn } from '@/lib/utils'
 import { ModelSelector } from './model-selector'
 import { toast } from 'sonner'
 import type { FileUIPart } from 'ai'
 
-const MAX_IMAGE_SIZE = 2 * 1024 * 1024 // 2MB per image
-const MAX_IMAGES = 4
+/** Larger files take too long to read and shrink. */
+const MAX_IMAGE_FILE_BYTES = 20 * 1024 * 1024
+
+/** Null when the file cannot be attached. The user is told why. */
+async function prepareImage(file: File): Promise<FileUIPart | null> {
+  if (!file.type.startsWith('image/')) {
+    toast.error(`"${file.name}" is not an image`)
+    return null
+  }
+  if (file.size > MAX_IMAGE_FILE_BYTES) {
+    toast.error(`"${file.name}" exceeds the 20 MB limit`)
+    return null
+  }
+  try {
+    return await createImageAttachment(file)
+  } catch (error) {
+    console.error('Image attachment failed:', error)
+    toast.error(`"${file.name}" could not be attached`)
+    return null
+  }
+}
 
 interface ChatInputProps {
   value: string
@@ -56,6 +76,7 @@ export function ChatInput({
   const formRef = useRef<HTMLFormElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [isPreparingImages, setIsPreparingImages] = useState(false)
 
   useEffect(() => {
     if (focusRequest > 0) textareaRef.current?.focus()
@@ -63,6 +84,10 @@ export function ChatInput({
 
   const processFiles = useCallback(async (files: FileList | File[]) => {
     if (!onImageAttach) return
+    if (isPreparingImages) {
+      toast.info('Still preparing the previous image')
+      return
+    }
     const currentCount = attachedImages?.length ?? 0
     const remaining = MAX_IMAGES - currentCount
     if (remaining <= 0) {
@@ -71,29 +96,14 @@ export function ChatInput({
     }
 
     const fileArray = Array.from(files).slice(0, remaining)
-    const newParts: FileUIPart[] = []
 
-    for (const file of fileArray) {
-      if (!file.type.startsWith('image/')) {
-        toast.error(`"${file.name}" is not an image`)
-        continue
-      }
-      if (file.size > MAX_IMAGE_SIZE) {
-        toast.error(`"${file.name}" exceeds 2 MB limit`)
-        continue
-      }
+    setIsPreparingImages(true)
+    const prepared = await Promise.all(fileArray.map(prepareImage))
+    setIsPreparingImages(false)
 
-      const dataUrl = await new Promise<string>((resolve) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(reader.result as string)
-        reader.readAsDataURL(file)
-      })
-
-      newParts.push({ type: 'file', mediaType: file.type, filename: file.name, url: dataUrl })
-    }
-
+    const newParts = prepared.filter(part => part !== null)
     if (newParts.length > 0) onImageAttach(newParts)
-  }, [attachedImages?.length, onImageAttach])
+  }, [attachedImages?.length, isPreparingImages, onImageAttach])
 
   const handlePaste = useCallback(async (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items
@@ -134,6 +144,8 @@ export function ChatInput({
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    // The question would go out without the image.
+    if (isPreparingImages) return
     onSubmit()
   }
 
@@ -210,11 +222,13 @@ export function ChatInput({
               size="icon"
               className="h-7 w-7 shrink-0 text-text-muted hover:text-text-primary"
               aria-label="Attach image"
-              title={`Attach image (max 2 MB, up to ${MAX_IMAGES})`}
+              title={`Attach up to ${MAX_IMAGES} images`}
               onClick={() => fileInputRef.current?.click()}
-              disabled={isDisabled}
+              disabled={isDisabled || isPreparingImages}
             >
-              <ImagePlus className="h-4 w-4" />
+              {isPreparingImages
+                ? <Loader2 className="h-4 w-4 animate-spin" />
+                : <ImagePlus className="h-4 w-4" />}
             </Button>
           )}
         </div>
@@ -232,7 +246,7 @@ export function ChatInput({
           ) : (
             <Button
               type="submit"
-              disabled={isDisabled || (!value.trim() && !hasImages)}
+              disabled={isDisabled || isPreparingImages || (!value.trim() && !hasImages)}
               size="icon"
               className="h-7 w-7 bg-interactive-hover text-text-primary hover:bg-interactive-active"
               aria-label="Send message"

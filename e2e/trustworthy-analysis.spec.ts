@@ -493,6 +493,16 @@ test.describe('deterministic trustworthy-analysis flows', () => {
     await expect.poll(() => fixture.requestedRefs).toEqual(['main'])
   })
 
+  // Needs the production build: React Compiler, which unit tests run without, once kept this list empty.
+  test('lists a repository that Compare loaded', async ({ page }, testInfo) => {
+    const fixture = await installGitHubRepositoryFixture(page, 'complete', testInfo)
+    await page.goto(`/compare?repo=${fixture.owner}/${fixture.repo}`)
+
+    const loaded = page.getByRole('list', { name: 'Loaded repositories' })
+    await expect(loaded.getByText('Ready')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Metrics' })).toBeVisible()
+  })
+
   test('opens a linked Pull Request', async ({ page }, testInfo) => {
     const fixture = await installGitHubRepositoryFixture(page, 'pullRequest', testInfo)
     const linkPath = `/${fixture.owner}/${fixture.repo}/pull/7`

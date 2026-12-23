@@ -82,6 +82,19 @@ describe('ComparisonProvider', () => {
     expect(result.current).toBe(before)
   })
 
+  // React Compiler caches `getRepoList()` in every component that calls it, until the function changes.
+  it('provides a new getRepoList when the repositories change', async () => {
+    const { result } = renderHook(() => useComparison(), {
+      wrapper: ({ children }: { children: ReactNode }) => <ComparisonProvider>{children}</ComparisonProvider>,
+    })
+    const before = result.current.getRepoList
+
+    await act(async () => { await result.current.addRepo('test/repo') })
+
+    expect(result.current.getRepoList).not.toBe(before)
+    expect(result.current.getRepoList().map(repo => repo.id)).toEqual(['test/repo'])
+  })
+
   it('provides initial state with empty repos and not at capacity', () => {
     let ctx: ReturnType<typeof useComparison> | null = null
 

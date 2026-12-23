@@ -28,6 +28,7 @@ import {
   type IndexingProgress,
   type SearchState,
   type LoadingStage,
+  type AnalysisUnavailableReason,
   type ContentAvailability,
   type ContentLoadingStats,
 } from '@/lib/repository'
@@ -72,6 +73,8 @@ export interface RepositoryDataContextType {
   parsedFiles: Map<string, ParsedFile>
   codeIndex: CodeIndex
   codebaseAnalysis: FullAnalysis | null
+  /** Set when there will be no `codebaseAnalysis`. Null while it runs and once it is there. */
+  analysisUnavailable: AnalysisUnavailableReason | null
   failedFiles: Array<{ path: string; error: string }>
   isCacheHit: boolean
   repositorySession: RepositorySession | null
@@ -172,6 +175,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
   const [modifiedContents, setModifiedContents] = useState<Map<string, string>>(new Map())
   const [originalContents, setOriginalContents] = useState<Map<string, string>>(new Map())
   const [codebaseAnalysis, setCodebaseAnalysis] = useState<FullAnalysis | null>(null)
+  const [hasAnalysisFailed, setHasAnalysisFailed] = useState(false)
   const [failedFiles, setFailedFiles] = useState<Array<{ path: string; error: string }>>([])
   const [coverage, setCoverage] = useState<RepositoryCoverage | null>(null)
   const [linkedView, setLinkedView] = useState<LinkedView | null>(null)
@@ -216,6 +220,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
     setModifiedContents(new Map())
     setOriginalContents(new Map())
     setCodebaseAnalysis(null)
+    setHasAnalysisFailed(false)
     setFailedFiles([])
     setCoverage(null)
     setIsCacheHit(false)
@@ -812,14 +817,17 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
           && isCurrentConnection(epoch, controller)
         ) {
           setCodebaseAnalysis(analysis)
+          setHasAnalysisFailed(false)
         }
-      }).catch(() => {
+      }).catch(error => {
         if (
           !cancelled
           && controller !== null
           && isCurrentConnection(epoch, controller)
         ) {
+          console.error('Codebase analysis failed:', error)
           setCodebaseAnalysis(null)
+          setHasAnalysisFailed(true)
         }
       })
     }, 50)
@@ -830,9 +838,13 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
     }
   }, [codeIndex, indexingProgress.isComplete, isCurrentConnection])
 
+  let analysisUnavailable: AnalysisUnavailableReason | null = null
+  if (codeIndex.contentStore instanceof LazyContentStore) analysisUnavailable = 'on-demand'
+  else if (hasAnalysisFailed) analysisUnavailable = 'failed'
+
   const dataValue = useMemo<RepositoryDataContextType>(() => ({
-    repo, files, parsedFiles, codeIndex, codebaseAnalysis, failedFiles, isCacheHit, repositorySession, coverage, linkedView, linkedPath,
-  }), [repo, files, parsedFiles, codeIndex, codebaseAnalysis, failedFiles, isCacheHit, repositorySession, coverage, linkedView, linkedPath])
+    repo, files, parsedFiles, codeIndex, codebaseAnalysis, analysisUnavailable, failedFiles, isCacheHit, repositorySession, coverage, linkedView, linkedPath,
+  }), [repo, files, parsedFiles, codeIndex, codebaseAnalysis, analysisUnavailable, failedFiles, isCacheHit, repositorySession, coverage, linkedView, linkedPath])
 
   const actionsValue = useMemo<RepositoryActionsContextType>(() => ({
     connectRepository, disconnectRepository, loadFileContent, getFileByPath,

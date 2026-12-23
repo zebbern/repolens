@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef, useCallback, useEffect, useTransition, lazy, Suspense } from 'react'
 import type { MermaidDiagramHandle } from './mermaid-diagram'
 import { MermaidDiagramSkeleton } from '@/components/features/loading/tab-skeleton'
+import { AnalysisUnavailable } from '@/components/features/repo/analysis-unavailable'
 import {
   generateDiagram,
   generateDiagramAsync,
@@ -66,7 +67,7 @@ function RepositoryScopedDiagramViewer({
   failureCacheKey,
 }: DiagramViewerProps & { failureCacheKey: string }) {
   const [viewMode, setViewMode] = useState<DiagramViewMode>('overview')
-  const { codebaseAnalysis: analysis } = useRepositoryData()
+  const { codebaseAnalysis: analysis, analysisUnavailable } = useRepositoryData()
   const { getTabCache, setTabCache } = useRepositoryActions()
   const mermaidRef = useRef<MermaidDiagramHandle>(null)
   const treemapRef = useRef<SVGSVGElement>(null)
@@ -124,11 +125,12 @@ function RepositoryScopedDiagramViewer({
 
   // Dynamic available tabs
   const availableDiagrams = useMemo<AvailableDiagram[]>(() => {
+    if (!analysis && analysisUnavailable) return []
     const candidates = analysis
       ? getAvailableDiagrams(analysis)
       : [{ id: 'topology' as DiagramType, label: 'Architecture', available: true }]
     return candidates.filter(diagram => !failedDiagramTypes.has(diagram.id))
-  }, [analysis, failedDiagramTypes])
+  }, [analysis, analysisUnavailable, failedDiagramTypes])
 
   // Summary data for Overview
   const summaryData = useMemo(() => {
@@ -314,7 +316,11 @@ function RepositoryScopedDiagramViewer({
       )}
 
       {/* Content */}
-      {!analysis && codeIndex.totalFiles > 0 && !activeDiagram ? (
+      {!analysis && analysisUnavailable ? (
+        <div className="flex-1 overflow-auto">
+          <AnalysisUnavailable reason={analysisUnavailable} feature="Every diagram" />
+        </div>
+      ) : !analysis && codeIndex.totalFiles > 0 && !activeDiagram ? (
         <div className="flex-1 flex items-center justify-center">
           <div className="flex flex-col items-center gap-3">
             <Loader2 className="h-6 w-6 animate-spin text-text-secondary" />

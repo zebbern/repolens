@@ -5,6 +5,9 @@
 /** Whether file content is fully available, metadata-only (lazy), or loading. */
 export type ContentAvailability = 'full' | 'metadata-only'
 
+/** Why a repository has no codebase analysis: its files load on demand, or the analysis failed. */
+export type AnalysisUnavailableReason = 'on-demand' | 'failed'
+
 /** Progress stats for on-demand content loading in lazy repos. */
 export interface ContentLoadingStats {
   completed: number

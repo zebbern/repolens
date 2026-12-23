@@ -10,6 +10,7 @@ import { generateProjectSummary, type ProjectSummary } from '@/lib/diagrams/diag
 import type { FullAnalysis } from '@/lib/code/import-parser'
 import type { CodeIndex } from '@/lib/code/code-index'
 import { useRepositoryData } from '@/providers'
+import { AnalysisUnavailable } from './analysis-unavailable'
 
 // ---------------------------------------------------------------------------
 // Language colors + labels
@@ -447,7 +448,7 @@ interface ProjectSummaryPanelProps {
 }
 
 export function ProjectSummaryPanel({ codeIndex, onNavigateToFile }: ProjectSummaryPanelProps) {
-  const { codebaseAnalysis: analysis } = useRepositoryData()
+  const { codebaseAnalysis: analysis, analysisUnavailable } = useRepositoryData()
 
   const summaryData = useMemo<ProjectSummary | null>(() => {
     if (!analysis) return null
@@ -455,6 +456,9 @@ export function ProjectSummaryPanel({ codeIndex, onNavigateToFile }: ProjectSumm
     return result.data
   }, [analysis, codeIndex])
 
+  if (!summaryData && analysisUnavailable) {
+    return <AnalysisUnavailable reason={analysisUnavailable} feature="The project overview" />
+  }
   if (!summaryData) {
     return (
       <div className="flex items-center justify-center py-12">

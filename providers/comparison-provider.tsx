@@ -58,10 +58,15 @@ function computeMetrics(
 
   // Estimate total lines from file sizes (rough: ~25 bytes per line)
   const BYTES_PER_LINE = 25
-  const totalLines = flat.reduce(
+  const sized = flat.filter((f) => f.size !== undefined)
+  const sizedLines = sized.reduce(
     (sum, f) => sum + Math.round((f.size ?? 0) / BYTES_PER_LINE),
     0
   )
+  // A very large tree has sizes for only some of its files; the others count as average ones.
+  const totalLines = sized.length > 0
+    ? Math.round((sizedLines / sized.length) * flat.length)
+    : 0
 
   // Primary language: most files by count (exclude "other")
   const langEntries = Object.entries(languageCounts).filter(

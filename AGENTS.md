@@ -242,6 +242,7 @@ repolens/                       # Next.js application root
 │   │   ├── graphql.ts          # GitHub GraphQL API utility
 │   │   ├── indexing-pipeline.ts # Zipball download → CodeIndex build, per-file fetch fallback, caching
 │   │   ├── tree-resolver.ts    # resolveRepoTree(): bounded repo tree resolution
+│   │   ├── git-tree.ts         # fetchGitTree(): whole tree of a very large repo in one Git request (server only)
 │   │   ├── linked-tree.ts      # Branch, tag or commit of a GitHub link; getRepoRef()
 │   │   ├── request-signal.ts   # fetchGitHub() with caller cancellation and timeout
 │   │   ├── fetch-utils.ts      # Concurrency-limited parallel task executor

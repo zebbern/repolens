@@ -24,6 +24,7 @@ const DB_NAME = 'repolens-cache'
 const STORE_NAME = 'repos'
 const TOURS_STORE_NAME = 'tours'
 const DB_VERSION = 2
+/** Entries kept in total. Each cached branch counts as one, so branches cannot multiply disk use. */
 const MAX_REPOS = 5
 export const REPO_CACHE_SCHEMA_VERSION = 5
 
@@ -44,10 +45,15 @@ export type CachedContent =
       files: CachedFileMetadata[]
     }
 
-export function getRepoKey(owner: string, repo: string): string {
-  return `${owner}/${repo}`
+/**
+ * Key of a cached branch. The default branch has no `ref` (see `GitHubRepo.ref`), so its key is
+ * also the one used before branches were stored, when only default branches were cached.
+ */
+export function getRepoKey(owner: string, repo: string, ref?: string): string {
+  return ref ? `${owner}/${repo}@${ref}` : `${owner}/${repo}`
 }
 
+/** Key of a tree's contents. Branches with the same files share it. */
 export function getContentStoreKey(owner: string, repo: string, treeSha: string): string {
   return `${getRepoKey(owner, repo)}@${treeSha}`
 }
@@ -56,10 +62,12 @@ export interface CachedRepo {
   schemaVersion?: number
   coverage?: RepositoryCoverage
   complete?: boolean
-  /** Primary key: `${owner}/${repo}` */
+  /** Primary key, see `getRepoKey`. */
   key: string
   owner: string
   repo: string
+  /** Branch, tag or commit; unset for the default branch. */
+  ref?: string
   /** Tree SHA — used for freshness comparison. */
   sha: string
   /** Unix-ms timestamp for LRU eviction. */
@@ -89,7 +97,7 @@ export function isReusableCachedRepo(entry: CachedRepo): entry is CachedRepo & {
     || entry.complete !== true
     || entry.coverage === undefined
     || !isCoverageComplete(entry.coverage)
-    || entry.key !== getRepoKey(entry.owner, entry.repo)
+    || entry.key !== getRepoKey(entry.owner, entry.repo, entry.ref)
     || !entry.content
     || (entry.visibility !== 'public' && entry.visibility !== 'private')
     || (entry.visibility === 'private' && !entry.principal)
@@ -137,6 +145,8 @@ export interface CachedRepoMeta {
   key: string
   owner: string
   repo: string
+  /** Branch, tag or commit; unset for the default branch. */
+  ref?: string
   sha: string
   timestamp: number
   fileCount: number
@@ -203,6 +213,37 @@ async function getRepoRecord(
   const requestResult = new Promise<CachedRepo | null>((resolve, reject) => {
     const request = tx.objectStore(STORE_NAME).get(key)
     request.onsuccess = () => resolve(request.result ?? null)
+    request.onerror = () => reject(request.error ?? new DOMException('Failed to read repository cache', 'UnknownError'))
+  })
+  const [entry] = await Promise.all([requestResult, done])
+  if (signal?.aborted) throw signal.reason
+  return entry
+}
+
+/** Find an entry among the cached branches of one repository, starting with the default branch. */
+async function findBranchRecord(
+  db: IDBDatabase,
+  owner: string,
+  repo: string,
+  matches: (record: CachedRepo) => boolean,
+  signal?: AbortSignal,
+): Promise<CachedRepo | null> {
+  const tx = db.transaction(STORE_NAME, 'readonly')
+  const done = transactionDone(tx, signal)
+  const requestResult = new Promise<CachedRepo | null>((resolve, reject) => {
+    const key = getRepoKey(owner, repo)
+    const request = tx.objectStore(STORE_NAME).openCursor(IDBKeyRange.bound(key, `${key}@\uffff`))
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) {
+        resolve(null)
+        return
+      }
+      const record = cursor.value as CachedRepo
+      // The range also holds repositories whose name starts with this one, such as `repo-2`.
+      if (record.owner === owner && record.repo === repo && matches(record)) resolve(record)
+      else cursor.continue()
+    }
     request.onerror = () => reject(request.error ?? new DOMException('Failed to read repository cache', 'UnknownError'))
   })
   const [entry] = await Promise.all([requestResult, done])
@@ -321,9 +362,14 @@ function contentNamespaceForDeletion(record: CachedRepo): string | null {
   return record.schemaVersion === REPO_CACHE_SCHEMA_VERSION ? null : record.key
 }
 
-async function deleteRecordContent(record: CachedRepo, signal?: AbortSignal): Promise<void> {
+/** Delete an entry's contents, unless another cached branch has the same files. */
+async function deleteRecordContent(db: IDBDatabase, record: CachedRepo, signal?: AbortSignal): Promise<void> {
   const storeKey = contentNamespaceForDeletion(record)
-  if (storeKey) await deleteRepoContent(storeKey, signal)
+  if (!storeKey) return
+  const sharing = await findBranchRecord(db, record.owner, record.repo, other => (
+    other.key !== record.key && other.content?.kind === 'idb' && other.content.storeKey === storeKey
+  ), signal)
+  if (!sharing) await deleteRepoContent(storeKey, signal)
 }
 
 async function invalidateCachedRecord(
@@ -331,7 +377,7 @@ async function invalidateCachedRecord(
   record: CachedRepo,
   signal?: AbortSignal,
 ): Promise<void> {
-  await deleteRecordContent(record, signal)
+  await deleteRecordContent(db, record, signal)
   await deleteRepoManifestIfIdentity(db, record, signal)
 }
 
@@ -359,7 +405,7 @@ async function evictLRU(db: IDBDatabase, lease: CacheMutationLease): Promise<voi
         const removedManifest = await deleteRepoManifestIfIdentity(db, record, lease.signal)
         throwIfCacheMutationAborted(lease)
         if (!removedManifest) continue
-        await deleteRecordContent(record, lease.signal)
+        await deleteRecordContent(db, record, lease.signal)
         throwIfCacheMutationAborted(lease)
         removed++
       } catch (error) {
@@ -381,7 +427,7 @@ async function evictLRU(db: IDBDatabase, lease: CacheMutationLease): Promise<voi
 export async function getCachedRepo(
   owner: string,
   repo: string,
-  options: { signal?: AbortSignal; coordinator?: CacheMutationCoordinator; principal?: string | null } = {},
+  options: { ref?: string; signal?: AbortSignal; coordinator?: CacheMutationCoordinator; principal?: string | null } = {},
 ): Promise<ReusableCachedRepo | null> {
   const throwIfAborted = () => {
     if (options.signal?.aborted) {
@@ -395,7 +441,7 @@ export async function getCachedRepo(
       if (!lease.crossContextSafe) return null
       const db = await openDB(lease.signal)
       throwIfCacheMutationAborted(lease)
-      const entry = await getRepoRecord(db, getRepoKey(owner, repo), lease.signal)
+      const entry = await getRepoRecord(db, getRepoKey(owner, repo, options.ref), lease.signal)
       throwIfCacheMutationAborted(lease)
 
       if (entry && !isReusableCachedRepo(entry)) {
@@ -434,6 +480,7 @@ export interface HydratedCachedRepo {
 
 /**
  * Look up, validate, hydrate, touch, and consume a cache hit under one origin lock.
+ * Any cached branch of the repository with the expected tree is a hit: its files are the same.
  * The consumer runs before the lease is released so clear/publication cannot
  * interleave between manifest validation and the publication decision.
  */
@@ -457,7 +504,7 @@ export async function withHydratedCachedRepo(
 
       const db = await openDB(lease.signal)
       throwIfCacheMutationAborted(lease)
-      const entry = await getRepoRecord(db, getRepoKey(owner, repo), lease.signal)
+      const entry = await findBranchRecord(db, owner, repo, record => record.sha === expectedSha, lease.signal)
       throwIfCacheMutationAborted(lease)
       if (!entry) return false
       if (!isReusableCachedRepo(entry)) {
@@ -466,7 +513,6 @@ export async function withHydratedCachedRepo(
       }
       const principal = options.principal === undefined ? getGitHubCredentialPrincipal() : options.principal
       if (!canReadPrivateCache(entry, principal)) return false
-      if (entry.sha !== expectedSha) return false
 
       let index: CodeIndex
       switch (entry.content.kind) {
@@ -507,6 +553,17 @@ export async function withHydratedCachedRepo(
   }
 }
 
+/** Repository details stored with a cached branch. */
+export interface CachedRepoDetails {
+  /** Branch, tag or commit; leave out for the default branch. */
+  ref?: string
+  description?: string | null
+  stars?: number
+  language?: string | null
+  visibility?: 'public' | 'private'
+  principal?: string
+}
+
 export interface CachePublicationOptions {
   /** @deprecated Content namespaces are derived from the cached idb discriminator. */
   contentPaths?: readonly string[]
@@ -521,7 +578,7 @@ export async function publishCachedRepo(
   content: CachedContent,
   tree: FileNode[],
   coverage: RepositoryCoverage,
-  meta?: { description?: string | null; stars?: number; language?: string | null; visibility?: 'public' | 'private'; principal?: string },
+  meta?: CachedRepoDetails,
   options: CachePublicationOptions = {},
 ): Promise<void> {
   void options
@@ -529,7 +586,7 @@ export async function publishCachedRepo(
   if (meta?.visibility === 'private' && !meta.principal) {
     throw new Error(`Cannot cache private repository ${owner}/${repo} without a credential principal`)
   }
-  const key = getRepoKey(owner, repo)
+  const key = getRepoKey(owner, repo, meta?.ref)
   if (content.kind === 'idb' && content.storeKey !== getContentStoreKey(owner, repo, sha)) {
     throw new Error(`Invalid content store key for ${key}@${sha}`)
   }
@@ -547,6 +604,7 @@ export async function publishCachedRepo(
     key,
     owner,
     repo,
+    ...(meta?.ref && { ref: meta.ref }),
     sha,
     timestamp: Date.now(),
     content,
@@ -573,10 +631,9 @@ export async function publishCachedRepo(
     throwIfCacheMutationAborted(lease)
     if (currentManifest && sameManifestIdentity(currentManifest, record)) {
       try {
-        const previousNamespace = contentNamespaceForDeletion(previous)
         const currentNamespace = content.kind === 'idb' ? content.storeKey : null
-        if (previousNamespace && previousNamespace !== currentNamespace) {
-          await deleteRepoContent(previousNamespace, lease.signal)
+        if (contentNamespaceForDeletion(previous) !== currentNamespace) {
+          await deleteRecordContent(db, previous, lease.signal)
         }
         throwIfCacheMutationAborted(lease)
       } catch (error) {
@@ -598,7 +655,7 @@ export async function setCachedRepo(
   files: Array<{ path: string; content: string; language?: string }>,
   tree: FileNode[],
   coverage: RepositoryCoverage,
-  meta?: { description?: string | null; stars?: number; language?: string | null; visibility?: 'public' | 'private'; principal?: string },
+  meta?: CachedRepoDetails,
   options: CachePublicationOptions & {
     signal?: AbortSignal
     coordinator?: CacheMutationCoordinator
@@ -617,27 +674,27 @@ export async function setCachedRepo(
   ), options.coordinator)
 }
 
-/** Remove a single repo from the cache. */
+/** Remove one branch of a repository from the cache. */
 export async function clearCachedRepo(
   owner: string,
   repo: string,
-  options: { signal?: AbortSignal; coordinator?: CacheMutationCoordinator } = {},
+  options: { ref?: string; signal?: AbortSignal; coordinator?: CacheMutationCoordinator } = {},
 ): Promise<void> {
   return withCacheMutationLock(options.signal, async lease => {
     requireCrossContextCacheCoordination(lease)
-    const key = getRepoKey(owner, repo)
+    const key = getRepoKey(owner, repo, options.ref)
     const db = await openDB(lease.signal)
     throwIfCacheMutationAborted(lease)
     const record = await getRepoRecord(db, key, lease.signal)
     throwIfCacheMutationAborted(lease)
-    if (record) await deleteRecordContent(record, lease.signal)
+    if (record) await deleteRecordContent(db, record, lease.signal)
     throwIfCacheMutationAborted(lease)
     await deleteRepoManifest(db, key, lease.signal)
     throwIfCacheMutationAborted(lease)
   }, options.coordinator)
 }
 
-/** List lightweight metadata for all cached repos, sorted by most-recent first. */
+/** List lightweight metadata for every cached branch, sorted by most-recent first. */
 export async function listCachedRepos(options: { principal?: string | null } = {}): Promise<CachedRepoMeta[]> {
   try {
     return await withCacheMutationLock(undefined, async lease => {
@@ -662,6 +719,7 @@ export async function listCachedRepos(options: { principal?: string | null } = {
         key: r.key,
         owner: r.owner,
         repo: r.repo,
+        ref: r.ref,
         sha: r.sha,
         timestamp: r.timestamp,
         fileCount: r.content.files.length,

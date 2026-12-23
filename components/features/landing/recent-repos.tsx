@@ -5,6 +5,7 @@ import { Clock, Star, GitBranch, X, FileCode } from "lucide-react"
 import { toast } from 'sonner'
 import { cn } from "@/lib/utils"
 import { listCachedRepos, clearCachedRepo, type CachedRepoMeta } from "@/lib/cache/repo-cache"
+import { buildRepoUrl } from "@/lib/github/parser"
 
 interface RecentReposProps {
   onConnectWithUrl: (url: string) => void
@@ -36,22 +37,22 @@ export function RecentRepos({ onConnectWithUrl }: RecentReposProps) {
   }, [])
 
   const handleRemove = useCallback(
-    async (e: React.MouseEvent, owner: string, repo: string) => {
+    async (e: React.MouseEvent, { key, owner, repo, ref }: CachedRepoMeta) => {
       e.stopPropagation()
       try {
-        await clearCachedRepo(owner, repo)
-        setRepos((prev) => prev.filter((r) => r.key !== `${owner}/${repo}`))
+        await clearCachedRepo(owner, repo, { ref })
+        setRepos((prev) => prev.filter((r) => r.key !== key))
       } catch (error) {
-        console.error(`Failed to remove cached repository ${owner}/${repo}:`, error)
-        toast.error(`Could not remove ${owner}/${repo} from cached repositories.`)
+        console.error(`Failed to remove cached repository ${key}:`, error)
+        toast.error(`Could not remove ${key} from cached repositories.`)
       }
     },
     [],
   )
 
   const handleClick = useCallback(
-    (owner: string, repo: string) => {
-      onConnectWithUrl(`https://github.com/${owner}/${repo}`)
+    ({ owner, repo, ref }: CachedRepoMeta) => {
+      onConnectWithUrl(buildRepoUrl(owner, repo, ref))
     },
     [onConnectWithUrl],
   )
@@ -68,7 +69,7 @@ export function RecentRepos({ onConnectWithUrl }: RecentReposProps) {
           <button
             key={repo.key}
             type="button"
-            onClick={() => handleClick(repo.owner, repo.repo)}
+            onClick={() => handleClick(repo)}
             className={cn(
               "group relative flex flex-col gap-1.5 rounded-lg border border-foreground/8 bg-foreground/3 p-3 text-left transition-all",
               "hover:border-foreground/15 hover:bg-foreground/6",
@@ -79,11 +80,11 @@ export function RecentRepos({ onConnectWithUrl }: RecentReposProps) {
             <span
               role="button"
               tabIndex={0}
-              onClick={(e) => handleRemove(e, repo.owner, repo.repo)}
+              onClick={(e) => handleRemove(e, repo)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault()
-                  handleRemove(e as unknown as React.MouseEvent, repo.owner, repo.repo)
+                  handleRemove(e as unknown as React.MouseEvent, repo)
                 }
               }}
               className="absolute right-2 top-2 rounded p-0.5 text-text-muted opacity-0 transition-opacity hover:text-text-secondary group-hover:opacity-100"
@@ -96,9 +97,20 @@ export function RecentRepos({ onConnectWithUrl }: RecentReposProps) {
             <div className="flex items-center gap-1.5 pr-5">
               <GitBranch className="h-3.5 w-3.5 shrink-0 text-primary/70" />
               <span className="truncate text-sm font-medium text-text-primary">
-                {repo.key}
+                {repo.owner}/{repo.repo}
               </span>
             </div>
+
+            {/* On its own line: the metadata row has no room left for it on a narrow card. */}
+            {repo.ref && (
+              <span
+                className="flex max-w-full items-center gap-1 text-xs text-text-secondary"
+                title={`Branch, tag or commit: ${repo.ref}`}
+              >
+                <GitBranch className="h-3 w-3 shrink-0" />
+                <span className="truncate">{repo.ref}</span>
+              </span>
+            )}
 
             {/* Description */}
             {repo.description && (

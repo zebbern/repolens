@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isRepositoryPath, parseGitHubUrl } from '../parser'
+import { buildRepoUrl, isRepositoryPath, parseGitHubUrl } from '../parser'
 
 describe('parseGitHubUrl', () => {
   it.each([
@@ -51,6 +51,18 @@ describe('parseGitHubUrl', () => {
   it('returns null for anything that is not a repository', () => {
     expect(parseGitHubUrl('https://gitlab.com/o/r')).toBeNull()
     expect(parseGitHubUrl('https://github.com/o')).toBeNull()
+  })
+})
+
+describe('buildRepoUrl', () => {
+  it('links to the repository when no ref is given', () => {
+    expect(buildRepoUrl('owner', 'repo')).toBe('https://github.com/owner/repo')
+  })
+
+  it('builds a link that parses back to the same ref', () => {
+    const url = buildRepoUrl('owner', 'repo', 'feat/c#-100%')
+    expect(url).toBe('https://github.com/owner/repo/tree/feat/c%23-100%25')
+    expect(parseGitHubUrl(url)?.refSegments?.join('/')).toBe('feat/c#-100%')
   })
 })
 

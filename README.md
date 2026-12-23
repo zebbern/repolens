@@ -128,7 +128,7 @@ AI keys are configured in the UI — no environment variables required for basic
 | Scan for issues | Open the **Issues** tab for automated security and quality analysis |
 | Generate docs | Open the **Docs** tab and select a document type |
 | Chat with AI | Open the **Chat** tab and ask questions about the codebase |
-| Compare repos | Navigate to the **Compare** tab to evaluate repositories side-by-side |
+| Compare repos | Navigate to the **Compare** tab to evaluate repositories side-by-side; a link such as `/owner/repo/tree/dev` compares that branch |
 | View git insights | Open the **Git History** tab → **Insights** sub-tab for coding hours, activity heatmaps, and author charts |
 
 ---

@@ -21,6 +21,7 @@ export {
 export {
   parseGitHubUrl,
   isValidGitHubUrl,
+  buildRepoUrl,
   buildRepoApiUrl,
   buildContentsApiUrl,
   buildTreeApiUrl,

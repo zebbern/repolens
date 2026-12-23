@@ -17,6 +17,11 @@ export interface Tour {
   description: string
   /** Repository key in `owner/repo` format */
   repoKey: string
+  /**
+   * Branch, tag or commit the tour was made on; unset for the default branch. Tours saved
+   * before this field existed were all made on the default branch.
+   */
+  ref?: string
   /** Repository visibility, when known. Legacy tours may omit this field. */
   visibility?: 'public' | 'private'
   /** Credential principal that owns a private tour. */

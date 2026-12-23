@@ -120,6 +120,12 @@ export function isValidGitHubUrl(url: string): boolean {
   return parseGitHubUrl(url) !== null
 }
 
+/** Build the GitHub link of a repository, or of one of its branches, tags or commits. */
+export function buildRepoUrl(owner: string, repo: string, ref?: string): string {
+  const base = `https://github.com/${owner}/${repo}`
+  return ref ? `${base}/tree/${ref.split('/').map(encodeURIComponent).join('/')}` : base
+}
+
 /**
  * Build a GitHub API URL for a repository
  */

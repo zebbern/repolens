@@ -7,6 +7,7 @@ import { AppProvider, useApp } from "./app-provider"
 import { APIKeysProvider, useAPIKeys } from "./api-keys-provider"
 import { GitHubTokenProvider, useGitHubToken } from "./github-token-provider"
 import { CommandPalette } from "@/components/features/command-palette/command-palette"
+import { getRepoRef } from "@/lib/github/linked-tree"
 import { RepositoryProvider, useRepository, useRepositoryData, useRepositoryActions, useRepositoryProgress, type LoadingStage, type RepositoryDataContextType, type RepositoryActionsContextType, type RepositoryProgressContextType } from "./repository-provider"
 import { DocsProvider, useDocs, useDocsChat } from "./docs-provider"
 import { ChangelogProvider, useChangelog, useChangelogChat } from "./changelog-provider"
@@ -21,10 +22,15 @@ function RepositoryScopedToursProvider({ children }: ProvidersProps) {
   const repoKey = repo?.fullName
   const repoVisibility = repo ? (repo.isPrivate ? 'private' : 'public') : undefined
 
-  // Remounting on repository changes prevents any previous repository's tour
-  // state from appearing during the next render.
+  // Remounting when another repository or branch opens prevents the previous one's
+  // tour state from appearing during the next render.
   return (
-    <ToursProvider key={repoKey ?? 'no-repository'} repoKey={repoKey} repoVisibility={repoVisibility}>
+    <ToursProvider
+      key={repo ? `${repoKey}@${getRepoRef(repo)}` : 'no-repository'}
+      repoKey={repoKey}
+      gitRef={repo?.ref}
+      repoVisibility={repoVisibility}
+    >
       {children}
     </ToursProvider>
   )

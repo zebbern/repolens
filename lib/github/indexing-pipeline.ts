@@ -85,6 +85,7 @@ export async function startIndexing(
         await emptyIndex.contentStore.flush()
         if (signal.aborted) return
         await publishCachedRepo(lease, repoData.owner, repoData.name, treeSha, { kind: 'inline', files: [] }, fileTree, coverage, {
+          ref: repoData.ref,
           description: repoData.description,
           stars: repoData.stars,
           language: repoData.language,
@@ -320,6 +321,7 @@ export async function startIndexing(
           }
         : { kind: 'inline', files: accumulated }
       await publishCachedRepo(lease, repoData.owner, repoData.name, treeSha, cachedContent, fileTree, coverage, {
+        ref: repoData.ref,
         description: repoData.description,
         stars: repoData.stars,
         language: repoData.language,

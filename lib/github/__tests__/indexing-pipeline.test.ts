@@ -291,6 +291,15 @@ describe('startIndexing — streaming pipeline', () => {
     expect(mockSetCachedRepo.mock.calls[0][6]).toEqual(expect.objectContaining({ principal: 'oauth:account-a' }))
   })
 
+  it.each([
+    ['with files', [{ path: 'src/index.ts', name: 'index.ts' }]],
+    ['without indexable files', []],
+  ])('caches a repository %s under the branch it was opened on', async (_, files) => {
+    await startIndexing(createRepoData({ ref: 'dev' }), createFileTree(files), 'tree-sha', signal, createCallbacks())
+
+    expect(mockSetCachedRepo.mock.calls[0][6]).toEqual(expect.objectContaining({ ref: 'dev' }))
+  })
+
   it('does not publish a private manifest when no credential principal is available', async () => {
     mockGetGitHubCredentialPrincipal.mockReturnValueOnce(null)
     const callbacks = createCallbacks()

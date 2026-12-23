@@ -151,6 +151,16 @@ describe('tour-cache (IndexedDB)', () => {
     expect(tours.every((t) => t.repoKey === 'owner/alpha')).toBe(true)
   })
 
+  it('getToursByRepo returns only tours made on the given branch', async () => {
+    // A tour saved before branches were stored has no ref, like one made on the default branch.
+    await saveTour(makeTour({ id: 'saved-earlier' }))
+    await saveTour(makeTour({ id: 'on-dev', ref: 'dev' }))
+
+    expect((await getToursByRepo('owner/repo')).map(tour => tour.id)).toEqual(['saved-earlier'])
+    expect((await getToursByRepo('owner/repo', { ref: 'dev' })).map(tour => tour.id)).toEqual(['on-dev'])
+    expect(await getToursByRepo('owner/repo', { ref: 'other' })).toEqual([])
+  })
+
   it('getToursByRepo returns empty array for unknown repoKey', async () => {
     await saveTour(makeTour({ repoKey: 'owner/other' }))
 
@@ -264,15 +274,15 @@ describe('tour-cache (IndexedDB)', () => {
 
   it('deleteToursForRepo removes all tours for the repoKey', async () => {
     await saveTour(makeTour({ id: 'del-1', repoKey: 'owner/target' }))
-    await saveTour(makeTour({ id: 'del-2', repoKey: 'owner/target' }))
+    await saveTour(makeTour({ id: 'del-2', repoKey: 'owner/target', ref: 'dev' }))
     await saveTour(makeTour({ id: 'keep', repoKey: 'owner/keep' }))
 
     await deleteToursForRepo('owner/target')
 
-    const deleted = await getToursByRepo('owner/target')
     const kept = await getToursByRepo('owner/keep')
 
-    expect(deleted).toHaveLength(0)
+    expect(await getToursByRepo('owner/target')).toHaveLength(0)
+    expect(await getToursByRepo('owner/target', { ref: 'dev' })).toHaveLength(0)
     expect(kept).toHaveLength(1)
     expect(kept[0].id).toBe('keep')
   })

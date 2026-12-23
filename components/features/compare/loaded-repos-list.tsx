@@ -1,9 +1,10 @@
 "use client"
 
-import { RefreshCw, X } from "lucide-react"
+import { GitBranch, RefreshCw, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Spinner } from "@/components/ui/spinner"
+import { getRepoRef } from "@/lib/github/linked-tree"
 import { useComparison } from "@/providers/comparison-provider"
 import type { ComparisonRepoStatus } from "@/types/comparison"
 
@@ -38,10 +39,19 @@ export function LoadedReposList() {
         return (
           <li
             key={r.id}
-            className="flex items-center gap-1.5 rounded-lg border border-foreground/10 bg-foreground/3 px-3 py-1.5 text-sm"
+            className="flex max-w-full items-center gap-1.5 rounded-lg border border-foreground/10 bg-foreground/3 px-3 py-1.5 text-sm"
           >
             {isLoading && <Spinner className="h-3 w-3" />}
             <span className="font-medium text-text-primary">{r.id}</span>
+            {r.status === "ready" && (
+              <span
+                className="flex min-w-0 max-w-48 items-center gap-1 text-xs text-text-secondary"
+                title={`Comparing ${getRepoRef(r.repo)}`}
+              >
+                <GitBranch className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{getRepoRef(r.repo)}</span>
+              </span>
+            )}
             <Badge variant={cfg.variant} className="text-[10px] px-1.5 py-0">
               {cfg.label}
             </Badge>

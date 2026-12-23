@@ -175,6 +175,38 @@ describe('ToursProvider', () => {
     expect(context!.tours).toEqual([])
   })
 
+  it('loads and saves tours for the branch that is open', async () => {
+    const { result } = renderHook(() => useTours(), {
+      wrapper: ({ children }) => <ToursProvider repoKey="owner/repo" gitRef="dev">{children}</ToursProvider>,
+    })
+
+    await act(async () => { await result.current.loadTours('owner/repo') })
+    expect(mockGetToursByRepo).toHaveBeenCalledWith('owner/repo', { principal: null, ref: 'dev' })
+
+    await act(async () => {
+      await result.current.createTour('Created', '', 'owner/repo')
+      // Generated tours do not name a branch.
+      await result.current.saveTour(makeTour({ id: 'generated' }))
+    })
+    expect((mockSaveTour as Mock).mock.calls.map(([tour]) => tour.ref)).toEqual(['dev', 'dev'])
+  })
+
+  it('resets tours when another branch of the same repository is opened', async () => {
+    ;(mockGetToursByRepo as Mock).mockResolvedValueOnce([makeTour({ id: 'on-main' })])
+    let context: ReturnType<typeof useTours> | null = null
+    function Consumer() {
+      context = useTours()
+      return null
+    }
+    const { rerender } = render(<ToursProvider repoKey="owner/repo"><Consumer /></ToursProvider>)
+    await act(async () => { await context!.loadTours('owner/repo') })
+    expect(context!.tours).toHaveLength(1)
+
+    rerender(<ToursProvider repoKey="owner/repo" gitRef="dev"><Consumer /></ToursProvider>)
+
+    expect(context!.tours).toEqual([])
+  })
+
   it('does not load a repository outside the provider scope', async () => {
     const { result } = renderHook(() => useTours(), {
       wrapper: ({ children }) => <ToursProvider repoKey="owner/current">{children}</ToursProvider>,

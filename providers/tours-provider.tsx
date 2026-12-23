@@ -57,10 +57,13 @@ const ToursContext = createContext<ToursContextType | null>(null)
 export function ToursProvider({
   children,
   repoKey,
+  gitRef,
   repoVisibility,
 }: {
   children: ReactNode
   repoKey?: string
+  /** Branch, tag or commit that is open; unset for the default branch. */
+  gitRef?: string
   repoVisibility?: Tour['visibility']
 }) {
   const [tours, setTours] = useState<Tour[]>([])
@@ -68,6 +71,7 @@ export function ToursProvider({
   const [activeStopIndex, setActiveStopIndex] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const currentRepoKeyRef = useRef<string | null>(repoKey ?? null)
+  const currentGitRefRef = useRef(gitRef)
   const loadGenerationRef = useRef(0)
   const providerActiveRef = useRef(true)
 
@@ -88,17 +92,17 @@ export function ToursProvider({
 
   useLayoutEffect(() => {
     const nextRepoKey = repoKey ?? null
-    if (currentRepoKeyRef.current === nextRepoKey) return
+    if (currentRepoKeyRef.current === nextRepoKey && currentGitRefRef.current === gitRef) return
     currentRepoKeyRef.current = nextRepoKey
+    currentGitRefRef.current = gitRef
     loadGenerationRef.current += 1
     clearRepositoryState()
-  }, [clearRepositoryState, repoKey])
+  }, [clearRepositoryState, gitRef, repoKey])
 
-  const attachRepositoryVisibility = useCallback((tour: Tour): Tour => {
-    if (!repoVisibility) return tour
+  const attachRepositoryDetails = useCallback((tour: Tour): Tour => {
     if (currentRepoKeyRef.current !== null && currentRepoKeyRef.current !== tour.repoKey) return tour
-    return { ...tour, visibility: repoVisibility }
-  }, [repoVisibility])
+    return { ...tour, ref: tour.ref ?? gitRef, visibility: repoVisibility ?? tour.visibility }
+  }, [gitRef, repoVisibility])
 
   const claimRepositoryScope = useCallback((nextRepoKey: string): boolean => {
     if (!providerActiveRef.current) return false
@@ -119,10 +123,10 @@ export function ToursProvider({
       currentRepoKeyRef.current = repoKey
       clearRepositoryState()
     }
-    const loaded = await getToursByRepo(repoKey, { principal: getGitHubCredentialPrincipal() })
+    const loaded = await getToursByRepo(repoKey, { principal: getGitHubCredentialPrincipal(), ref: gitRef })
     if (!providerActiveRef.current || loadGenerationRef.current !== generation || currentRepoKeyRef.current !== repoKey) return
-    setTours(loaded.map(attachRepositoryVisibility))
-  }, [attachRepositoryVisibility, claimRepositoryScope, clearRepositoryState, hasFixedRepositoryScope])
+    setTours(loaded.map(attachRepositoryDetails))
+  }, [attachRepositoryDetails, claimRepositoryScope, clearRepositoryState, gitRef, hasFixedRepositoryScope])
 
   const createTour = useCallback(
     async (name: string, description: string, repoKey: string): Promise<Tour> => {
@@ -141,13 +145,13 @@ export function ToursProvider({
         throw new Error('Cannot create a tour outside the current repository scope')
       }
       const generation = loadGenerationRef.current
-      const persistedTour = attachRepositoryVisibility(tour)
+      const persistedTour = attachRepositoryDetails(tour)
       await saveTourToDB(persistedTour, { principal: getGitHubCredentialPrincipal() })
       if (!providerActiveRef.current || loadGenerationRef.current !== generation || currentRepoKeyRef.current !== tour.repoKey) return persistedTour
       setTours((prev) => [persistedTour, ...prev])
       return persistedTour
     },
-    [attachRepositoryVisibility, claimRepositoryScope],
+    [attachRepositoryDetails, claimRepositoryScope],
   )
 
   const saveTour = useCallback(async (tour: Tour) => {
@@ -156,13 +160,13 @@ export function ToursProvider({
       throw new Error('Cannot save a tour outside the current repository scope')
     }
     const generation = loadGenerationRef.current
-    const persistedTour = attachRepositoryVisibility(tour)
+    const persistedTour = attachRepositoryDetails(tour)
     await saveTourToDB(persistedTour, { principal: getGitHubCredentialPrincipal() })
     if (!providerActiveRef.current || loadGenerationRef.current !== generation || currentRepoKeyRef.current !== tour.repoKey) return
     setTours((prev) => prev.map((t) => (t.id === tour.id ? { ...persistedTour, updatedAt: Date.now() } : t)))
     // Keep activeTour in sync if it's the one being saved
     setActiveTour((prev) => (prev?.id === tour.id ? { ...persistedTour, updatedAt: Date.now() } : prev))
-  }, [attachRepositoryVisibility, claimRepositoryScope])
+  }, [attachRepositoryDetails, claimRepositoryScope])
 
   const deleteTour = useCallback(
     async (id: string) => {
@@ -191,11 +195,11 @@ export function ToursProvider({
   const startTour = useCallback((tour: Tour) => {
     if (!providerActiveRef.current) return
     if (!claimRepositoryScope(tour.repoKey)) return
-    const scopedTour = attachRepositoryVisibility(tour)
+    const scopedTour = attachRepositoryDetails(tour)
     setActiveTour(scopedTour)
     setActiveStopIndex(0)
     setIsPlaying(true)
-  }, [attachRepositoryVisibility, claimRepositoryScope])
+  }, [attachRepositoryDetails, claimRepositoryScope])
 
   const stopTour = useCallback(() => {
     if (!providerActiveRef.current) return
@@ -243,13 +247,13 @@ export function ToursProvider({
           stops: [...prev.stops, newStop],
           updatedAt: Date.now(),
         }
-        const persisted = attachRepositoryVisibility(updated)
+        const persisted = attachRepositoryDetails(updated)
         setTours((all) => all.map((t) => (t.id === persisted.id ? persisted : t)))
         saveTourToDB(persisted, { principal: getGitHubCredentialPrincipal() }).catch((err) => console.error('Failed to persist tour:', err))
         return persisted
       })
     },
-    [attachRepositoryVisibility],
+    [attachRepositoryDetails],
   )
 
   const removeStop = useCallback(
@@ -262,7 +266,7 @@ export function ToursProvider({
           stops: prev.stops.filter((s) => s.id !== stopId),
           updatedAt: Date.now(),
         }
-        const persisted = attachRepositoryVisibility(updated)
+        const persisted = attachRepositoryDetails(updated)
         setTours((all) => all.map((t) => (t.id === persisted.id ? persisted : t)))
         saveTourToDB(persisted, { principal: getGitHubCredentialPrincipal() }).catch((err) => console.error('Failed to persist tour:', err))
         // Clamp activeStopIndex if needed
@@ -270,7 +274,7 @@ export function ToursProvider({
         return persisted
       })
     },
-    [attachRepositoryVisibility],
+    [attachRepositoryDetails],
   )
 
   const updateStop = useCallback(
@@ -283,13 +287,13 @@ export function ToursProvider({
           stops: prev.stops.map((s) => (s.id === stopId ? { ...s, ...updates } : s)),
           updatedAt: Date.now(),
         }
-        const persisted = attachRepositoryVisibility(updated)
+        const persisted = attachRepositoryDetails(updated)
         setTours((all) => all.map((t) => (t.id === persisted.id ? persisted : t)))
         saveTourToDB(persisted, { principal: getGitHubCredentialPrincipal() }).catch((err) => console.error('Failed to persist tour:', err))
         return persisted
       })
     },
-    [attachRepositoryVisibility],
+    [attachRepositoryDetails],
   )
 
   const reorderStops = useCallback(
@@ -306,13 +310,13 @@ export function ToursProvider({
           stops: reordered,
           updatedAt: Date.now(),
         }
-        const persisted = attachRepositoryVisibility(updated)
+        const persisted = attachRepositoryDetails(updated)
         setTours((all) => all.map((t) => (t.id === persisted.id ? persisted : t)))
         saveTourToDB(persisted, { principal: getGitHubCredentialPrincipal() }).catch((err) => console.error('Failed to persist tour:', err))
         return persisted
       })
     },
-    [attachRepositoryVisibility],
+    [attachRepositoryDetails],
   )
 
   // ---- Context value (memoized) -------------------------------------------

@@ -53,11 +53,10 @@ export default function ComparePage() {
   // Sync URL bar when repos change (without full navigation)
   useEffect(() => {
     const repoList = getRepoList()
-    const ids = repoList.map((r) => r.id)
 
     const params = new URLSearchParams()
-    for (const id of ids) {
-      params.append("repo", id)
+    for (const r of repoList) {
+      params.append("repo", r.link ?? r.id)
     }
 
     const search = params.toString()

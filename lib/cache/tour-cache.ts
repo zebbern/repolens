@@ -117,8 +117,14 @@ export function _resetDBConnection(): void {
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Retrieve all tours for a given repository, sorted by updatedAt descending. */
-export async function getToursByRepo(repoKey: string, options: TourCacheReadOptions = {}): Promise<Tour[]> {
+/**
+ * Retrieve the tours made on one branch of a repository, sorted by updatedAt descending.
+ * Without `ref`, that is the default branch (see `Tour.ref`).
+ */
+export async function getToursByRepo(
+  repoKey: string,
+  options: TourCacheReadOptions & { ref?: string } = {},
+): Promise<Tour[]> {
   try {
     const tours = await withCacheMutationLock(undefined, async () => {
       const db = await getDB()
@@ -127,7 +133,7 @@ export async function getToursByRepo(repoKey: string, options: TourCacheReadOpti
       const index = store.index('repoKey')
       const tours = await wrapRequest(index.getAll(repoKey))
       const principal = effectivePrincipal(options)
-      return tours.filter(tour => canReadTour(tour, principal))
+      return tours.filter((tour: Tour) => tour.ref === options.ref && canReadTour(tour, principal))
     })
 
     tours.sort((a, b) => b.updatedAt - a.updatedAt)
@@ -186,7 +192,7 @@ export async function deleteTour(
   }, options.coordinator)
 }
 
-/** Delete all tours for a given repository. */
+/** Delete all tours for a given repository, whichever branch they were made on. */
 export async function deleteToursForRepo(
   repoKey: string,
   options: { coordinator?: CacheMutationCoordinator } = {},

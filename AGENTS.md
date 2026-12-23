@@ -367,7 +367,7 @@ Each provider has a clear dependency chain. `RepositoryProvider` depends on no A
 
 1. Parse GitHub URL → fetch metadata → fetch tree via API or zipball download (zipball for repos under 250 MB)
 2. Extract files → build `CodeIndex` (in-memory search index) → cache in IndexedDB
-3. On repeat visits, compare tree SHA to serve from cache (LRU, max 5 repos)
+3. On repeat visits, compare tree SHA to serve from cache (LRU, max 5 entries; each cached branch is one)
 
 ### Streaming Zipball Extraction
 

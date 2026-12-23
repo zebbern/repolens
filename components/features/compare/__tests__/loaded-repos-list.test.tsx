@@ -87,6 +87,25 @@ describe('LoadedReposList', () => {
     expect(screen.getByText('Ready')).toBeInTheDocument()
   })
 
+  it('shows which branch of each ready repo is compared', () => {
+    const { repo } = createRepo()
+    mockRepoList = [
+      createRepo({ id: 'a/default' }),
+      createRepo({ id: 'a/linked', repo: { ...repo, ref: 'feat/links' } }),
+    ]
+    render(<LoadedReposList />)
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'a/defaultmainReady',
+      'a/linkedfeat/linksReady',
+    ])
+  })
+
+  it('does not name a branch before the repo has loaded', () => {
+    mockRepoList = [createRepo({ status: 'loading' })]
+    render(<LoadedReposList />)
+    expect(screen.queryByText('main')).not.toBeInTheDocument()
+  })
+
   it('renders "Loading…" badge for loading repos', () => {
     mockRepoList = [createRepo({ status: 'loading' })]
     render(<LoadedReposList />)

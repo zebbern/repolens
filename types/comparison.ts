@@ -24,6 +24,8 @@ export interface ComparisonRepo {
   /** Unique key: `owner/name` */
   id: string
   repo: GitHubRepo
+  /** Link that loads the same branch again; unset for the default branch. */
+  link?: string
   files: FileNode[]
   metrics: RepoMetrics
   status: ComparisonRepoStatus

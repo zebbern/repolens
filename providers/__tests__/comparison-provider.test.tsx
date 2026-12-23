@@ -3,21 +3,13 @@ import { render, renderHook, screen, act } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { useComparison, ComparisonProvider } from '../comparison-provider'
 import { MAX_COMPARISON_REPOS } from '@/types/comparison'
-import type { GitHubRepo } from '@/types/repository'
+import type { GitHubRepo, ResolvedRepoTree } from '@/types/repository'
 import {
   PRIVATE_REPOSITORY_ACCESS_REVOKED_EVENT,
   PRIVATE_REPOSITORY_REVOCATION_STORAGE_KEY,
 } from '@/lib/auth/credential-events'
 
 // Mock external dependencies
-vi.mock('@/lib/github/parser', () => ({
-  parseGitHubUrl: vi.fn((url: string) => {
-    const match = url.match(/github\.com\/([^/]+)\/([^/]+)/)
-    if (!match) return null
-    return { owner: match[1], repo: match[2] }
-  }),
-}))
-
 vi.mock('@/lib/github/client', () => ({
   fetchRepoViaProxy: vi.fn().mockResolvedValue({
     owner: 'test',
@@ -51,6 +43,7 @@ vi.mock('sonner', () => ({
   toast: {
     error: vi.fn(),
     success: vi.fn(),
+    warning: vi.fn(),
   },
 }))
 
@@ -207,6 +200,63 @@ describe('ComparisonProvider', () => {
     expect(retryResult).toBe(true)
     expect(ctx!.repos.get('test/repo')?.status).toBe('ready')
     expect(ctx!.repos.size).toBe(1)
+  })
+
+  describe('with a link that names a branch', () => {
+    const TREE = { sha: 'tree-sha', tree: [], status: 'complete', truncated: false, requestCount: 1 } as const
+    const NO_TREE = {
+      sha: '', tree: [], status: 'partial', truncated: true, requestCount: 1, reasons: ['fetch-failed'],
+      failureDetails: [{ path: '.', reason: 'fetch-failed', message: 'Repository tree not found.' }],
+      failedSubtrees: ['.'],
+    } as const satisfies ResolvedRepoTree
+
+    async function setup(...existingRefs: string[]) {
+      const { fetchFileViaProxy, fetchTreeViaProxy } = await import('@/lib/github/client')
+      vi.mocked(fetchTreeViaProxy).mockImplementation(async (_owner, _name, ref) => (
+        (existingRefs.includes(ref!) ? TREE : NO_TREE) as unknown as ResolvedRepoTree
+      ))
+      const { result } = renderHook(() => useComparison(), {
+        wrapper: ({ children }: { children: ReactNode }) => <ComparisonProvider>{children}</ComparisonProvider>,
+      })
+      return { result, fetchFile: vi.mocked(fetchFileViaProxy), fetchTree: vi.mocked(fetchTreeViaProxy) }
+    }
+
+    it('compares the files and dependencies of that branch', async () => {
+      const { result, fetchFile, fetchTree } = await setup('main', 'feat/links')
+
+      await act(async () => { await result.current.addRepo('https://github.com/test/repo/tree/feat/links') })
+
+      const entry = result.current.repos.get('test/repo')
+      expect(entry).toMatchObject({ status: 'ready', repo: { ref: 'feat/links', defaultBranch: 'main' } })
+      expect(entry?.link).toBe('https://github.com/test/repo/tree/feat/links')
+      expect(fetchTree.mock.calls.map(call => call[2])).toEqual(['feat', 'feat/links'])
+      expect(fetchFile).toHaveBeenCalledWith('test', 'repo', 'feat/links', 'package.json', expect.anything())
+    })
+
+    it('says so when the branch does not exist and compares the default branch', async () => {
+      const { toast } = await import('sonner')
+      const { result } = await setup('main')
+
+      await act(async () => { await result.current.addRepo('https://github.com/test/repo/tree/gone') })
+
+      const entry = result.current.repos.get('test/repo')
+      expect(entry?.status).toBe('ready')
+      expect(entry?.repo.ref).toBeUndefined()
+      expect(entry?.link).toBeUndefined()
+      expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Comparing main instead'))
+    })
+
+    it('retries the same branch after a failure', async () => {
+      const { fetchRepoViaProxy } = await import('@/lib/github/client')
+      vi.mocked(fetchRepoViaProxy).mockRejectedValueOnce(new Error('temporary'))
+      const { result } = await setup('main', 'dev')
+
+      await act(async () => { await result.current.addRepo('https://github.com/test/repo/tree/dev') })
+      expect(result.current.repos.get('test/repo')?.status).toBe('error')
+      await act(async () => { await result.current.retryRepo('test/repo') })
+
+      expect(result.current.repos.get('test/repo')).toMatchObject({ status: 'ready', repo: { ref: 'dev' } })
+    })
   })
 
   it('does not resurrect a removed in-flight repository after a late response', async () => {

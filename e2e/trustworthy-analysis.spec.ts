@@ -347,6 +347,32 @@ test.describe('deterministic trustworthy-analysis flows', () => {
     await expect(searchMatch(page, IDB_NEEDLE_LINE)).toBeVisible()
   })
 
+  test('keeps a tab searching its own source when another branch opens in a second tab', async ({ page, context }, testInfo) => {
+    test.setTimeout(120_000)
+    const fixture = await connectFixture(page, testInfo, 'mediumIdb')
+    const repositoryKey = `${fixture.owner}/${fixture.repo}`
+    await expect(page.getByRole('status').filter({ hasText: '4 supported files indexed.' })).toBeVisible()
+
+    const branchTab = await context.newPage()
+    await installGitHubRepositoryFixture(branchTab, 'mediumIdb', testInfo)
+    await branchTab.goto(`/${repositoryKey}/tree/dev`)
+    await expect(branchTab.getByRole('status').filter({ hasText: '4 supported files indexed.' })).toBeVisible()
+
+    expect(await readCachedContentKind(page, repositoryKey)).toBe('idb')
+    expect(await readCachedContentKind(page, `${repositoryKey}@dev`)).toBe('idb')
+    await openTab(page, 'Code')
+    await page.getByRole('button', { name: 'Open search sidebar' }).click()
+    await page.getByPlaceholder('Search (Ctrl+Shift+F)').fill('idbWorkerNeedle')
+    await expect(searchMatch(page, IDB_NEEDLE_LINE)).toBeVisible()
+    await assertNoUnexpectedFixtureRoutes(branchTab)
+
+    // The landing page lists both and opens the branch, not the default one.
+    await branchTab.goto('/')
+    await branchTab.getByTitle('Branch, tag or commit: dev').click()
+    await openTab(branchTab, 'Repo')
+    await expect(branchTab.getByTitle('Showing dev')).toBeVisible()
+  })
+
   test('returns focus to Explorer after closing the only code tab', async ({ page }, testInfo) => {
     await connectFixture(page, testInfo, 'complete')
     await openTab(page, 'Code')
@@ -501,6 +527,37 @@ test.describe('deterministic trustworthy-analysis flows', () => {
     const loaded = page.getByRole('list', { name: 'Loaded repositories' })
     await expect(loaded.getByText('Ready')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Metrics' })).toBeVisible()
+  })
+
+  test('compares the branch of a pasted link and keeps it in the address bar', async ({ page }, testInfo) => {
+    const fixture = await installGitHubRepositoryFixture(page, 'linkedBranch', testInfo)
+    const link = `${fixture.repositoryUrl}/tree/${LINKED_BRANCH}`
+    await page.goto(`/compare?repo=${encodeURIComponent(link)}`)
+
+    const loaded = page.getByRole('list', { name: 'Loaded repositories' })
+    await expect(loaded.getByTitle(`Comparing ${LINKED_BRANCH}`)).toBeVisible()
+    await expect.poll(() => new URL(page.url()).searchParams.getAll('repo')).toEqual([link])
+  })
+
+  test('shows a Tour only on the branch it was built on', async ({ page }, testInfo) => {
+    const fixture = await installGitHubRepositoryFixture(page, 'linkedBranch', testInfo)
+    const repositoryPath = `/${fixture.owner}/${fixture.repo}`
+    const tour = page.getByText('Architecture Tour', { exact: true })
+
+    await page.goto(repositoryPath)
+    await openTab(page, 'Tours')
+    await page.getByRole('button', { name: 'Build Tour' }).first().click()
+    await page.getByRole('button', { name: 'Build Tour' }).last().click()
+    await expect(tour).toBeVisible()
+
+    await page.goto(`${repositoryPath}/tree/${LINKED_BRANCH}`)
+    await openTab(page, 'Tours')
+    await expect(page.getByRole('button', { name: 'Build Tour' }).first()).toBeVisible()
+    await expect(tour).toHaveCount(0)
+
+    await page.goto(repositoryPath)
+    await openTab(page, 'Tours')
+    await expect(tour).toBeVisible()
   })
 
   test('opens a linked Pull Request', async ({ page }, testInfo) => {

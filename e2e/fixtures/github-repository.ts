@@ -17,6 +17,8 @@ const OWNER = 'repolens-fixtures'
 /** The only branch besides `main` in the `linkedBranch` scenario. */
 export const LINKED_BRANCH = 'feat/links'
 const TREE_SHA = '1111111111111111111111111111111111111111'
+/** Tree of every ref other than `main`. */
+const OTHER_TREE_SHA = '8888888888888888888888888888888888888888'
 const DEPENDENCY_NAME = 'fixture-dependency'
 const BASE_FILES = {
   'README.md': '# Deterministic RepoLens fixture\n\nExact browser-test source.\n',
@@ -152,13 +154,14 @@ function fileEntries(files: Record<string, string>) {
   }))
 }
 
-function treeResponse(scenario: GitHubFixtureScenario, files: Record<string, string>) {
+function treeResponse(scenario: GitHubFixtureScenario, files: Record<string, string>, ref: string) {
   const tree = [
     { path: 'src', mode: '040000', type: 'tree' as const, sha: '9'.repeat(40) },
     ...fileEntries(files),
   ]
   if (scenario !== 'truncatedTree') {
-    return { status: 'complete', sha: TREE_SHA, truncated: false, requestCount: 1, tree }
+    const sha = ref === 'main' ? TREE_SHA : OTHER_TREE_SHA
+    return { status: 'complete', sha, truncated: false, requestCount: 1, tree }
   }
   return {
     status: 'partial',
@@ -317,9 +320,9 @@ export async function installGitHubRepositoryFixture(
     }
 
     if (path === '/api/github/tree' && request.method() === 'GET') {
-      const isKnownRef = scenario !== 'linkedBranch'
-        || ['main', LINKED_BRANCH].includes(url.searchParams.get('sha') ?? '')
-      await route.fulfill(json(isKnownRef ? treeResponse(scenario, files) : missingTreeResponse()))
+      const ref = url.searchParams.get('sha') ?? ''
+      const isKnownRef = scenario !== 'linkedBranch' || ['main', LINKED_BRANCH].includes(ref)
+      await route.fulfill(json(isKnownRef ? treeResponse(scenario, files, ref) : missingTreeResponse()))
       return
     }
 

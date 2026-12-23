@@ -37,10 +37,10 @@ graph LR
 2. **Proxy rewrite** — `proxy()` in `proxy.ts` (the Next.js 16 replacement for middleware) rewrites `/:owner/:repo` to `/?repo=https://github.com/owner/repo`, preserving query params. Reserved segments (`api`, `_next`, `compare`, etc.) are excluded.
 3. **Metadata fetch** — `RepositoryProvider.connectRepository()` parses the URL and calls `fetchRepoViaProxy()` through the authenticated GitHub client.
 4. **Tree fetch** — The adaptive resolver retrieves the recursive tree and splits truncated subtrees within request/time budgets. Partial discovery remains usable and is represented explicitly in repository coverage.
-5. **Cache check** — When tree discovery is complete, the provider calls `withHydratedCachedRepo()` (`lib/cache/repo-cache.ts`). Under the cache lock it looks up the IndexedDB entry and checks that it matches the tree SHA and, for an entry cached as private, the current credential principal. On hit, the `CodeIndex` is hydrated immediately from cache.
+5. **Cache check** — When tree discovery is complete, the provider calls `withHydratedCachedRepo()` (`lib/cache/repo-cache.ts`). Under the cache lock it looks for a cached branch of the repository with the same tree SHA and, for an entry cached as private, checks the current credential principal. On hit, the `CodeIndex` is hydrated immediately from cache.
 6. **Content fetch** — On cache miss, the provider attempts a streaming zipball download for repos under 250 MB. The server streams the GitHub zipball response body directly (no buffering), and the client uses fflate's streaming `Unzip` + `UnzipInflate` to extract and index files as chunks arrive, reducing peak memory from ~3–4× zip size to ~1×. If streaming extraction fails or the repo is larger, it falls back to per-file fetching with concurrency.
 7. **Indexing** — `batchIndexFiles()` builds the `CodeIndex`, whose `files` map (`Map<string, IndexedFile>`) holds per-file line counts, language detection, and file metadata. Lines are split lazily by `getFileLines()` and cached in a `WeakMap`.
-8. **Cache persist** — Complete, failure-free indexed data is written to IndexedDB with LRU eviction (max 5 repos). Partial sessions are not reused as complete caches.
+8. **Cache persist** — Complete, failure-free indexed data is written to IndexedDB with LRU eviction (max 5 entries; each cached branch is one). Partial sessions are not reused as complete caches.
 9. **Structural index** — On chat, docs, and changelog requests, `buildStructuralIndexAsync()` extracts exports, imports, and symbol signatures from the `CodeIndex` into a compact JSON string sized by `getMaxIndexBytesForModel()` to 15% of the model's context window (10% above 200K tokens), at about 4 bytes per token and capped at 200,000 bytes.
 10. **AI interaction** — Selected repository context is sent through the server to the provider inside a typed untrusted-data envelope. Tool calls stream back, execute locally through `executeToolLocally()`, and their results return through the server/provider boundary.
 
@@ -419,7 +419,7 @@ Both dependency proxy routes enforce weighted rate limits and bounded request bo
 
 ## Repository Comparison
 
-The `/compare` page enables side-by-side repository comparison using `ComparisonProvider`.
+The `/compare` page enables side-by-side repository comparison using `ComparisonProvider`. A link that names a branch, tag or commit compares that ref, which is shown next to the repository and kept in the page URL. Each repository can be loaded once, so two branches of one repository cannot be compared with each other.
 
 ### Repo Similarity / Clone Detection
 
@@ -444,13 +444,13 @@ Interactive code tours are stored in IndexedDB. Each tour has ordered stops — 
 
 ### Data model
 
-- **Tour**: `{ id, name, description, repoKey, visibility?, principal?, stops[], createdAt, updatedAt }`
+- **Tour**: `{ id, name, description, repoKey, ref?, visibility?, principal?, stops[], createdAt, updatedAt }`
 - **Stop**: `{ id, filePath, startLine, endLine, title?, annotation }`
 - Types are defined in `types/tours.ts`.
 
 ### Tour Lifecycle
 
-1. **CRUD** — `ToursProvider` manages repository-scoped tour state. Create, update, and delete operations persist to IndexedDB via `tour-cache.ts`; private tours are bound to the current credential principal. Credential cleanup removes private and legacy unknown-visibility tours while preserving explicitly public tours.
+1. **CRUD** — `ToursProvider` manages repository-scoped tour state. Create, update, and delete operations persist to IndexedDB via `tour-cache.ts`; private tours are bound to the current credential principal. A tour belongs to the branch it was made on (`ref`) and is shown only there; without `ref`, as on tours saved before branches were stored, that is the default branch. Credential cleanup removes private and legacy unknown-visibility tours while preserving explicitly public tours.
 2. **Playback** — The provider tracks `activeTour`, `activeStopIndex`, and `isPlaying`. Navigation (next/prev stop) updates the code browser's selected file and scroll position.
 3. **Local generation** — The Tours tab invokes the local `generateTour` executor directly. A focus path/topic prioritizes deterministic path and symbol matches; it is not sent as an AI prompt.
 4. **Rendering** — The tour player highlights the target line range in the code editor with a `bg-blue-500/10` overlay and displays the stop annotation in a side panel.
@@ -783,7 +783,7 @@ The most distinctive pattern in the codebase. AI tool definitions on the server 
 
 ### IndexedDB Caching with LRU Eviction
 
-Repository data is cached in IndexedDB (`repolens-cache` database, `repos` object store) keyed by `owner/repo`. Cache freshness is determined by tree SHA comparison. LRU eviction keeps at most 5 repos, sorting by last-access timestamp. Complete cache publication finishes under the cross-context mutation lock before the indexing pipeline returns; a cache failure remains non-fatal to the current analysis. Private records require a matching credential principal, and legacy records without explicit visibility fail closed. From the effective IDB threshold to below 250 MB, file content is stored separately in `repolens-content` via `IDBContentStore` to reduce heap memory usage.
+Repository data is cached in IndexedDB (`repolens-cache` database, `repos` object store) with one entry per branch: `owner/repo` for the default branch, `owner/repo@ref` for a linked branch, tag or commit. Entries saved before branches were stored have the `owner/repo` key and stay valid as the default branch. Cache freshness is determined by tree SHA comparison. LRU eviction keeps at most 5 entries, whether repositories or branches, sorting by last-access timestamp. Complete cache publication finishes under the cross-context mutation lock before the indexing pipeline returns; a cache failure remains non-fatal to the current analysis. Private records require a matching credential principal, and legacy records without explicit visibility fail closed. From the effective IDB threshold to below 250 MB, file content is stored separately in `repolens-content` via `IDBContentStore` to reduce heap memory usage. That content is keyed by tree SHA, so branches with the same files share it, and it is deleted only when no cached branch uses it.
 
 ### Provider Composition with a Stable Transport Controller
 

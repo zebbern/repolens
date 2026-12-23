@@ -17,7 +17,8 @@ import type {
   RepoDependencies,
 } from "@/types/comparison"
 import { MAX_COMPARISON_REPOS } from "@/types/comparison"
-import { parseGitHubUrl } from "@/lib/github/parser"
+import { buildRepoUrl, parseGitHubUrl, type ParsedGitHubUrl } from "@/lib/github/parser"
+import { fetchLinkedTree, getRepoRef } from "@/lib/github/linked-tree"
 import { fetchRepoViaProxy, fetchTreeViaProxy, fetchFileViaProxy } from "@/lib/github/client"
 import { buildFileTree } from "@/lib/github/fetcher"
 import { flattenFiles } from "@/lib/code/code-index"
@@ -125,15 +126,14 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
 
   const loadRepo = useCallback(async (
     id: string,
-    owner: string,
-    repoName: string,
+    link: ParsedGitHubUrl,
     operation: { generation: number; controller: AbortController },
   ): Promise<boolean> => {
     const isCurrent = () => operationsRef.current.get(id) === operation && reposRef.current.has(id)
 
     try {
       const signal = operation.controller.signal
-      const repoData = await fetchRepoViaProxy(owner, repoName, { signal })
+      const repoData = await fetchRepoViaProxy(link.owner, link.repo, { signal })
       if (!isCurrent()) return false
 
       const indexing = new Map(reposRef.current)
@@ -141,8 +141,15 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
       if (current) indexing.set(id, { ...current, repo: repoData, status: "indexing", error: undefined })
       commitRepos(indexing)
 
-      const tree = await fetchTreeViaProxy(repoData.owner, repoData.name, repoData.defaultBranch, { signal })
+      const linked = await fetchLinkedTree(link, repoData.defaultBranch, ref => (
+        fetchTreeViaProxy(repoData.owner, repoData.name, ref, { signal })
+      ))
       if (!isCurrent()) return false
+      const { tree, ref } = linked
+      const loadedRepo = ref ? { ...repoData, ref } : repoData
+      if (linked.isRefMissing) {
+        toast.warning(`The linked branch, tag or commit of ${id} was not found. Comparing ${repoData.defaultBranch} instead.`)
+      }
       const fileTree = buildFileTree(tree)
       const coverage = createRepositoryCoverage(tree, repoData.size)
       const metrics = computeMetrics(repoData, fileTree)
@@ -152,7 +159,7 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
         const packageContent = await fetchFileViaProxy(
           repoData.owner,
           repoData.name,
-          repoData.defaultBranch,
+          getRepoRef(loadedRepo),
           "package.json",
           { signal },
         )
@@ -165,7 +172,8 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
       const ready = new Map(reposRef.current)
       ready.set(id, {
         id,
-        repo: repoData,
+        repo: loadedRepo,
+        link: ref && buildRepoUrl(repoData.owner, repoData.name, ref),
         files: fileTree,
         metrics,
         status: "ready",
@@ -204,7 +212,7 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
       // Reserve the slot before the first await so concurrent additions cannot
       // observe the same capacity and both enter the map.
       if (reposRef.current.has(id)) {
-        toast.error(`${id} is already loaded.`)
+        toast.error(`${id} is already loaded. Remove it first to compare another branch.`)
         return false
       }
 
@@ -235,6 +243,7 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
           pushedAt: '',
           license: null,
         },
+        link: parsed.refSegments && url.trim(),
         files: [],
         metrics: {
           totalFiles: 0,
@@ -252,7 +261,7 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
 
       const operation = beginOperation(id)
       commitRepos(new Map(reposRef.current).set(id, placeholder))
-      return loadRepo(id, owner, repoName, operation)
+      return loadRepo(id, parsed, operation)
     },
     [beginOperation, commitRepos, loadRepo]
   )
@@ -267,14 +276,15 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
   const retryRepo = useCallback(
     async (id: string): Promise<boolean> => {
       const existing = reposRef.current.get(id)
-      if (!existing) return false
+      const link = existing && parseGitHubUrl(existing.link ?? existing.repo.fullName)
+      if (!link) return false
 
       invalidateOperation(id)
       const operation = beginOperation(id)
       const retrying = new Map(reposRef.current)
       retrying.set(id, { ...existing, status: "loading", error: undefined })
       commitRepos(retrying)
-      return loadRepo(id, existing.repo.owner, existing.repo.name, operation)
+      return loadRepo(id, link, operation)
     },
     [beginOperation, commitRepos, invalidateOperation, loadRepo]
   )

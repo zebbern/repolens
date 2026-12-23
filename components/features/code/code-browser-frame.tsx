@@ -72,11 +72,14 @@ export const CodeBrowserFrame = forwardRef<HTMLDivElement, CodeBrowserFrameProps
             side="left"
             aria-describedby={undefined}
             className="w-[min(85vw,20rem)] max-w-none gap-0 overflow-hidden border-foreground/10 p-0 pt-10 sm:max-w-none"
-            onOpenAutoFocus={() => {
+            onOpenAutoFocus={(event) => {
               const activeElement = document.activeElement
               mobileTriggerRef.current = activeElement instanceof HTMLElement && activeElement !== document.body
                 ? activeElement
                 : null
+              // Focusing the first button would open its tooltip on top of the file tree.
+              event.preventDefault()
+              if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
             }}
             onCloseAutoFocus={event => {
               const returnTarget = mobileTriggerRef.current

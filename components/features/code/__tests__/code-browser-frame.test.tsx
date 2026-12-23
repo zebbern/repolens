@@ -109,7 +109,10 @@ describe('CodeBrowserFrame', () => {
 
     const opener = screen.getByRole('button', { name: 'Open sidebar externally' })
     await user.click(opener)
-    expect(screen.getByRole('dialog', { name: 'Explorer sidebar' })).toBeVisible()
+    const drawer = screen.getByRole('dialog', { name: 'Explorer sidebar' })
+    expect(drawer).toBeVisible()
+    // Not its first button, whose tooltip would cover the file tree.
+    expect(drawer).toHaveFocus()
 
     await user.keyboard('{Escape}')
 

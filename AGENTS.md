@@ -201,6 +201,7 @@ repolens/                       # Next.js application root
 │   │       ├── rules-composite.ts    # File-level composite rules (co-occurring patterns)
 │   │       ├── rules-tree-sitter.ts  # Tree-sitter query rules (non-JS/TS languages)
 │   │       ├── tree-sitter-scanner.ts # Runs tree-sitter query rules
+│   │       ├── known-problems.ts     # Drops tree-sitter findings that a pattern rule already reported
 │   │       ├── ast-analyzer.ts       # AST-based analysis
 │   │       ├── ast-parser.ts         # AST parsing and caching
 │   │       ├── ast-analysis.ts       # Babel traversal issue detection

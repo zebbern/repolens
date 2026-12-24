@@ -97,7 +97,8 @@ describe('scanInWorker (jsdom environment)', () => {
 
     const result = await scanInWorker(index, null, { failureMode: 'strict' })
 
-    expect(result.issues.some(issue => issue.ruleId === 'ts-bare-except-py')).toBe(true)
+    // A pattern rule also finds the bare except, but not that the handler is empty
+    expect(result.issues.some(issue => issue.ruleId === 'ts-empty-catch-py')).toBe(true)
   })
 
   it('sends a per-request cancel and rejects with AbortError', async () => {

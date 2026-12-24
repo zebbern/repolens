@@ -298,10 +298,10 @@ describe('Phase 2: Composite Rules', () => {
     })
 
     it.each([
-      ['a later parameter', 'get("/a?user=1&token=2")', 7],
-      ['a later question mark', 'ok ? get("/a?key=1") : 0', 12],
-      ['a parameter after the last of several question marks', 'ok ? get("/a?b=1&auth=2") : 0', 3],
-    ])('reports %s where the URL or the first question mark starts', async (_name, code, column) => {
+      ['a later parameter at the first question mark', 'get("/a?user=1&token=2")', 7],
+      ['a parameter right after a later question mark at that question mark', 'ok ? get("/a?key=1") : 0', 12],
+      ['a later parameter at the first of several question marks', 'ok ? get("/a?b=1&auth=2") : 0', 3],
+    ])('reports %s', async (_name, code, column) => {
       const result = await scanCode('src/api.ts', code, 'typescript')
       expect(issuesForRule(result.issues, 'sensitive-data-in-url').map(hit => hit.column)).toEqual([column])
     })

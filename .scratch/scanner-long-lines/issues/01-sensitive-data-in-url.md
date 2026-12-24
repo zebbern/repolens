@@ -7,5 +7,5 @@ length: up to 1.3 seconds for real minified files of 330 to 490 KB, and 110 seco
 
 ## Acceptance criteria
 
-1. The time of the rule grows in proportion to the length of the line.
+1. The time of the rule grows in proportion to the length of the line, in Chrome's and in Safari's engine.
 2. The rule reports the same lines and columns as before.

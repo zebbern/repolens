@@ -1398,7 +1398,8 @@ export const SECURITY_RULES: ScanRule[] = [
     learnMoreUrl: 'https://cwe.mitre.org/data/definitions/598.html',
     // Only the first `?` searches the rest of the line: what follows a later one follows the first too.
     // Minified code can have thousands on one line, and a search from each takes seconds or more.
-    pattern: '(?:(?<!\\?.*?)\\?.*&|\\?)(?:password|token|secret|key|api_key|apikey|auth)=',
+    // The lookbehind comes after the `?`: Safari would run a leading one at every character of the line.
+    pattern: '\\?(?:(?<!\\?.*?\\?).*&)?(?:password|token|secret|key|api_key|apikey|auth)=',
     patternOptions: { regex: true, caseSensitive: false },
     fileFilter: JS_TS,
     excludeFiles: /rules-security|rules-security-lang|rules-quality|rules-framework|rules-composite|test|fixture|__tests__|e2e|spec/i,

@@ -5,7 +5,7 @@ import type { CodeIndex } from '../code-index'
 import { getFileLines } from '../code-index'
 import type { CompositeRule, CodeIssue } from './types'
 import { JS_TS, PY, SKIP_VENDORED } from './constants'
-import { isExampleOrDocsFile, hasInlineSuppression } from './context-classifier'
+import { isExampleOrDocsFile, isTestFile, hasInlineSuppression } from './context-classifier'
 
 // ---------------------------------------------------------------------------
 // Shared regex constants for command injection composite rules
@@ -467,9 +467,9 @@ export const COMPOSITE_RULES: CompositeRule[] = [
     learnMoreUrl: 'https://cwe.mitre.org/data/definitions/1385.html',
     fileFilter: JS_TS,
     requiredPatterns: [
-      /new\s+WebSocket|WebSocketServer|ws\s*\(/,
+      /new\s+WebSocket|WebSocketServer|\bws\s*\(/,
     ],
-    sinkPattern: /new\s+WebSocket|WebSocketServer|ws\s*\(/,
+    sinkPattern: /new\s+WebSocket|WebSocketServer|\bws\s*\(/,
     mitigations: [/verifyClient|authenticate|authorization|token|jwt/i],
     confidence: 'medium',
   },
@@ -612,9 +612,7 @@ export function scanCompositeRules(codeIndex: CodeIndex): CodeIssue[] {
 
       // --- Context-aware suppression for composite rules ---
       // Test/example file: skip non-security composite findings
-      const isTestFile = /\.test\.|\.spec\.|__tests__[\/\\]/i.test(path)
-      const isExampleFile = isExampleOrDocsFile(path)
-      if ((isTestFile || isExampleFile) && rule.category !== 'security') continue
+      if ((isTestFile(path) || isExampleOrDocsFile(path)) && rule.category !== 'security') continue
 
       // Inline suppression: check first required pattern's match line
       let firstPatternMatchLine = -1

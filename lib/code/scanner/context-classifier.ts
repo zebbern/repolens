@@ -14,9 +14,9 @@ export interface LineClassification {
 // Test / Generated file patterns
 // ---------------------------------------------------------------------------
 
-const TEST_FILE_PATTERN = /\.test\.|\.spec\.|__tests__[\/\\]|[\/\\]test[\/\\]|__mocks__[\/\\]|fixtures[\/\\]|_test\.go$|_test\.rs$/i
+const TEST_FILE_PATTERN = /\.test\.|\.spec\.|__tests__[/\\]|(?:^|[/\\])(?:tests?|test-d|e2e|spec)[/\\]|__mocks__[/\\]|fixtures[/\\]|(?:^|[/\\])test_[^/\\]*\.py$|_test\.(?:go|rs|py)$/i
 const GENERATED_FILE_PATTERN = /\.generated\.|\.g\.ts$|__generated__[/\\]|codegen[/\\]|\.d\.ts$|generated[/\\]/i
-const EXAMPLE_FILE_PATTERN = /[/\\](?:examples?|docs?|documentation|samples?|demo|tutorials?|playground|fixtures?|mocks?|__mocks__|__fixtures__|stories|\.storybook)[/\\]|\.stories\./i
+const EXAMPLE_FILE_PATTERN = /(?:^|[/\\])(?:examples?|docs?|documentation|samples?|demo|tutorials?|playground|fixtures?|mocks?|__mocks__|__fixtures__|stories|\.storybook)[/\\]|\.stories\./i
 
 // ---------------------------------------------------------------------------
 // Comment patterns
@@ -98,9 +98,7 @@ export function classifyLine(
   blockCommentLines?: Set<number>,
   lineIndex?: number,
 ): LineClassification {
-  const isTestFile = TEST_FILE_PATTERN.test(filePath)
   const isGeneratedFile = GENERATED_FILE_PATTERN.test(filePath)
-  const isExampleFile = EXAMPLE_FILE_PATTERN.test(filePath)
 
   // --- Comment detection ---
   let isComment = SINGLE_LINE_COMMENT.test(line)
@@ -116,7 +114,14 @@ export function classifyLine(
   // --- Type annotation detection ---
   const isTypeAnnotation = TYPE_ANNOTATION_PATTERN.test(line) || filePath.endsWith('.d.ts')
 
-  return { isComment, isStringLiteral, isTypeAnnotation, isTestFile, isGeneratedFile, isExampleFile }
+  return {
+    isComment,
+    isStringLiteral,
+    isTypeAnnotation,
+    isTestFile: isTestFile(filePath),
+    isGeneratedFile,
+    isExampleFile: isExampleOrDocsFile(filePath),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -207,8 +212,13 @@ function matchesSuppression(line: string, ruleId: string, nextLineOnly = false, 
 }
 
 // ---------------------------------------------------------------------------
-// Example / docs file detection
+// Test and example / docs file detection
 // ---------------------------------------------------------------------------
+
+/** Returns `true` if the file path belongs to a test folder or is named like a test. */
+export function isTestFile(filePath: string): boolean {
+  return TEST_FILE_PATTERN.test(filePath)
+}
 
 /**
  * Returns `true` if the file path belongs to an example, documentation,

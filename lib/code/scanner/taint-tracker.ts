@@ -1717,10 +1717,25 @@ function matchInvocationSink(
   const sink = sinks
     .filter(sink => sink.name !== 'setAttribute(on*)')
     .find(sink => execPattern(sink.pattern, `${prefix}${callee}(`))
+  if (sink?.name === 'exec()' && isRegExpExec(node.callee, invocationPath)) return undefined
   if (sink?.type === 'nosql-injection' && !hasNoSqlReceiverEvidence(node, state, invocationPath, lines)) {
     return undefined
   }
   return sink
+}
+
+/** `RegExp.prototype.exec` searches text. Only a receiver that is provably a regular expression counts. */
+function isRegExpExec(callee: t.Node, invocationPath: NodePath): boolean {
+  if (!t.isMemberExpression(callee) && !t.isOptionalMemberExpression(callee)) return false
+  if (isRegExpExpression(callee.object)) return true
+  if (!t.isIdentifier(callee.object)) return false
+  const binding = invocationPath.scope.getBinding(callee.object.name)
+  return Boolean(binding?.constant && binding.path.isVariableDeclarator() && isRegExpExpression(binding.path.node.init))
+}
+
+function isRegExpExpression(node: t.Node | null | undefined): boolean {
+  return t.isRegExpLiteral(node)
+    || ((t.isNewExpression(node) || t.isCallExpression(node)) && t.isIdentifier(node.callee, { name: 'RegExp' }))
 }
 
 function hasSqlPlaceholder(node: t.Node, state: TaintState): boolean {

@@ -221,6 +221,57 @@ describe('health score normalization', () => {
     // Quality grade may be penalized but security is unaffected
   })
 
+  describe('files that the grades leave out', () => {
+    const danger = 'const x = eval(input)'
+    async function scanFiles(files: Record<string, string>) {
+      let index = createEmptyIndex()
+      for (const [path, code] of Object.entries(files)) index = indexFile(index, path, code, 'typescript')
+      return scan(index, null)
+    }
+
+    it.each(['test/run.ts', 'tests/run.ts', 'packages/a/tests/run.ts', 'docs/run.ts', 'examples/run.ts'])(
+      'lists a finding in %s without grading it',
+      async (path) => {
+        const result = await scanFiles({ 'src/app.ts': 'export const x = 1', [path]: danger })
+
+        const listed = result.issues.filter(issue => issue.file === path)
+        expect(listed.some(issue => issue.severity === 'critical')).toBe(true)
+        expect(result.summary.critical).toBeGreaterThan(0)
+        expect(result.ungradedIssueCount).toBe(listed.length)
+        expect([result.healthGrade, result.securityGrade, result.qualityGrade]).toEqual(['A', 'A', 'A'])
+      },
+    )
+
+    it('lists a password in a README without grading it', async () => {
+      const result = await scanFiles({
+        'src/app.ts': 'export const x = 1',
+        'README.md': "axios.get('/user', { auth: { username: 'janedoe', password: 's00pers3cret' } })",
+      })
+      expect(result.issues.filter(issue => issue.file === 'README.md').map(issue => issue.severity)).toContain('critical')
+      expect(result.securityGrade).toBe('A')
+    })
+
+    it('still grades the product code beside them', async () => {
+      const result = await scanFiles({ 'src/app.ts': danger, 'test/run.ts': danger })
+      expect(result.securityGrade).toBe('F')
+      expect(result.ungradedIssueCount).toBe(result.issues.filter(issue => issue.file === 'test/run.ts').length)
+    })
+
+    it('does not let test lines dilute the quality grade', async () => {
+      const messy = Array.from({ length: 10 }, (_, i) => `console.log("debug ${i}")`).join('\n')
+      const alone = await scanFiles({ 'src/app.ts': messy })
+      const withTests = await scanFiles({ 'src/app.ts': messy, 'test/run.ts': 'export {}\n'.repeat(5_000) })
+      expect(alone.qualityGrade).toBe('F')
+      expect(withTests.qualityGrade).toBe('F')
+    })
+
+    it('grades a repository that has nothing else', async () => {
+      const result = await scanFiles({ 'README.md': '# Examples', 'examples/run.ts': danger })
+      expect(result.securityGrade).toBe('F')
+      expect(result.ungradedIssueCount).toBe(0)
+    })
+  })
+
   it('eval usage penalizes securityGrade', async () => {
     let index = createEmptyIndex()
     index = indexFile(index, 'src/danger.ts', 'const x = eval(input)', 'typescript')

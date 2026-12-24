@@ -48,6 +48,17 @@ describe('problems that two scan engines find', () => {
     expect(found).not.toContain(ruleId)
   })
 
+  it.each([
+    ['ts-empty-catch-go', 'src/a.go', 'n, _ := strconv.Atoi(s)', 'go-error-discard'],
+    ['ts-empty-catch-java', 'src/A.java', 'try { g(); } catch (Exception e) {}', 'empty-catch'],
+  ])('counts a %s finding once', async (ruleId, path, code, kept) => {
+    treeSitterFinds([{ ruleId, line: 1 }])
+    const { issues } = await scan(indexFile(createEmptyIndex(), path, code, path.endsWith('.go') ? 'go' : 'java'), null)
+    const found = issues.map(issue => issue.ruleId)
+    expect(found).toContain(kept)
+    expect(found).not.toContain(ruleId)
+  })
+
   it('keeps the higher confidence, so that the finding is not hidden', async () => {
     treeSitterFinds([{ ruleId: 'ts-todo-comment', line: 1, text: '# TODO: finish' }])
     const { issues } = await scanPython('# TODO: finish')

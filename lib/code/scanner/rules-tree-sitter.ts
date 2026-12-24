@@ -373,6 +373,7 @@ const QUALITY_RULES: TreeSitterRule[] = [
     languages: ['java'],
     captureName: 'body',
     confidence: 'medium',
+    sameAs: 'empty-catch',
   },
   {
     id: 'ts-empty-catch-go',
@@ -390,6 +391,7 @@ const QUALITY_RULES: TreeSitterRule[] = [
     languages: ['go'],
     captureName: '_blank',
     confidence: 'medium',
+    sameAs: 'go-error-discard',
   },
 
   // --- TODO/FIXME Comments ---

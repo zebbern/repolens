@@ -9,7 +9,8 @@ Status: resolved
 
 1. A tree-sitter finding is left out if a finding of another engine has the same file, line, category and weakness
    (CWE), and is at least as severe. A hardcoded password and a hardcoded credential are the same weakness.
-2. Rules without a CWE name the pattern rule that finds the same problem: the bare `except` and TODO rules do.
+2. Rules without a CWE name the pattern rule that finds the same problem: the rules for a bare `except`, a TODO,
+   an empty Java `catch` and a discarded Go error do.
 3. Different problems on one line are all reported.
 4. The finding that stays takes over the higher confidence, so that the list does not hide it.
 5. `exec(compile(...))` and `eval(compile(...))` count once, also over several lines.

@@ -696,49 +696,51 @@ interface HealthGrades {
   qualityGrade: HealthGrade
 }
 
+function gradeForScore(score: number): HealthGrade {
+  if (score >= 90) return 'A'
+  if (score >= 75) return 'B'
+  if (score >= 60) return 'C'
+  return score >= 40 ? 'D' : 'F'
+}
+
+/** Absolute scoring: one critical finding is an F, however large the repository is. */
+function scoreSecurity(issues: CodeIssue[]): number {
+  const count = (severity: CodeIssue['severity']) => issues.filter(i => i.severity === severity).length
+  const critical = count('critical')
+  const warnings = count('warning')
+  const score = Math.max(0, 100 - critical * 30 - warnings * 8 - count('info') * 2)
+  if (critical > 0) return Math.min(score, 35)
+  return warnings > 0 ? Math.min(score, 89) : score
+}
+
+/** Scores for a range of findings per 1,000 lines. Each range has the scores of one grade, from A to F. */
+const QUALITY_RANGES = [
+  { from: 0, to: 5, best: 100, worst: 90 },
+  { from: 5, to: 15, best: 89, worst: 75 },
+  { from: 15, to: 30, best: 74, worst: 60 },
+  { from: 30, to: 50, best: 59, worst: 40 },
+  { from: 50, to: 100, best: 39, worst: 0 },
+]
+
+/** Density-based scoring: quality findings weigh less in a larger repository. */
+function scoreQuality(issues: CodeIssue[], sloc: number): number {
+  const density = (issues.length / Math.max(sloc, 1)) * 1000
+  const range = QUALITY_RANGES.find(({ to }) => density < to)
+  if (!range) return 0
+  const position = (density - range.from) / (range.to - range.from)
+  return Math.round(range.best - position * (range.best - range.worst))
+}
+
 function computeHealthGrades(issues: CodeIssue[], sloc: number): HealthGrades {
-  // Overall health score — absolute severity-based
-  const critCount = issues.filter(i => i.severity === 'critical').length
-  const warnCount = issues.filter(i => i.severity === 'warning').length
-  const infoCount = issues.filter(i => i.severity === 'info').length
-  const penalty = (critCount * 30) + (warnCount * 8) + (infoCount * 2)
-  let healthScore = Math.max(0, Math.min(100, 100 - penalty))
-  if (critCount > 0) healthScore = Math.min(healthScore, 35)
-  const securityWarnings = issues.filter(i => i.severity === 'warning' && i.category === 'security').length
-  if (securityWarnings > 0) healthScore = Math.min(healthScore, 89)
-  healthScore = Math.round(healthScore)
-  const healthGrade: HealthGrade =
-    healthScore >= 90 ? 'A' :
-    healthScore >= 75 ? 'B' :
-    healthScore >= 60 ? 'C' :
-    healthScore >= 40 ? 'D' : 'F'
-
-  // Security grade — absolute scoring, security issues only
-  const secIssues = issues.filter(i => i.category === 'security')
-  const secCrit = secIssues.filter(i => i.severity === 'critical').length
-  const secWarn = secIssues.filter(i => i.severity === 'warning').length
-  const secInfo = secIssues.filter(i => i.severity === 'info').length
-  const secPenalty = (secCrit * 30) + (secWarn * 8) + (secInfo * 2)
-  let secScore = Math.max(0, Math.min(100, 100 - secPenalty))
-  if (secCrit > 0) secScore = Math.min(secScore, 35)
-  if (secWarn > 0) secScore = Math.min(secScore, 89)
-  secScore = Math.round(secScore)
-  const securityGrade: HealthGrade =
-    secScore >= 90 ? 'A' :
-    secScore >= 75 ? 'B' :
-    secScore >= 60 ? 'C' :
-    secScore >= 40 ? 'D' : 'F'
-
-  // Quality grade — density-based scoring (issues per KLOC)
-  const qualityIssues = issues.filter(i => i.category !== 'security')
-  const qualityDensity = (qualityIssues.length / Math.max(sloc, 1)) * 1000
-  const qualityGrade: HealthGrade =
-    qualityDensity < 5 ? 'A' :
-    qualityDensity < 15 ? 'B' :
-    qualityDensity < 30 ? 'C' :
-    qualityDensity < 50 ? 'D' : 'F'
-
-  return { healthGrade, healthScore, securityGrade, qualityGrade }
+  const securityScore = scoreSecurity(issues.filter(i => i.category === 'security'))
+  const qualityScore = scoreQuality(issues.filter(i => i.category !== 'security'), sloc)
+  const healthScore = Math.min(securityScore, qualityScore)
+  return {
+    healthGrade: gradeForScore(healthScore),
+    healthScore,
+    securityGrade: gradeForScore(securityScore),
+    qualityGrade: gradeForScore(qualityScore),
+  }
 }
 
 // ---------------------------------------------------------------------------

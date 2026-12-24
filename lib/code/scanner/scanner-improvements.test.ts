@@ -487,3 +487,44 @@ describe('health score backward compatibility', () => {
     expect(result.healthGrade).toBe('A')
   })
 })
+
+// ============================================================================
+// Overall health follows the security and quality grades
+// ============================================================================
+
+describe('overall health grade', () => {
+  /** A repository with this many lines, in files short enough to raise no finding of their own. */
+  async function scanRepository(lineCount: number, findings: string[]) {
+    let index = createEmptyIndex()
+    for (let start = 0; start < lineCount; start += 200) {
+      const lines = Array.from({ length: Math.min(200, lineCount - start) }, () => '')
+      findings.splice(0, 20).forEach((line, i) => { lines[i] = line })
+      index = indexFile(index, `src/file${start}.ts`, lines.join('\n'), 'typescript')
+    }
+    return scan(index, null)
+  }
+  const logs = (count: number) => Array.from({ length: count }, (_, i) => `console.log("step ${i}")`)
+
+  it.each([
+    // lines, findings, security, quality, health, lowest and highest score of the health grade
+    [2000, logs(15), 'A', 'B', 'B', 75, 89],
+    [4000, logs(15), 'A', 'A', 'A', 90, 100],
+    [600, logs(15), 'A', 'C', 'C', 60, 74],
+    [200, logs(15), 'A', 'F', 'F', 0, 39],
+    [4000, ['el.innerHTML = content'], 'B', 'A', 'B', 75, 89],
+    [4000, ['eval(input)'], 'F', 'A', 'F', 0, 35],
+    [4000, [], 'A', 'A', 'A', 100, 100],
+  ])('is the lower of the two grades: %i lines with %j', async (lines, findings, security, quality, health, min, max) => {
+    const result = await scanRepository(lines, [...findings])
+    expect([result.securityGrade, result.qualityGrade, result.healthGrade]).toEqual([security, quality, health])
+    expect(result.healthScore).toBeGreaterThanOrEqual(min)
+    expect(result.healthScore).toBeLessThanOrEqual(max)
+  })
+
+  it('gives a lower score for more quality findings with the same grade', async () => {
+    const few = await scanRepository(2000, logs(11))
+    const many = await scanRepository(2000, logs(15))
+    expect([few.healthGrade, many.healthGrade]).toEqual(['B', 'B'])
+    expect(many.healthScore).toBeLessThan(few.healthScore)
+  })
+})

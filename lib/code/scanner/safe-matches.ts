@@ -71,9 +71,19 @@ const docstringLines = oncePerFile(lines => {
     if (quote) inside.add(i)
     // Quotes in a line that long are not worth the time. Without them the state is unknown.
     if (lines[i].length > MAX_LINE_CHARS) break
-    for (const [token] of lines[i].matchAll(/"""|'''|#.*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g)) {
-      if (quote && token.includes(quote)) quote = ''
-      else if (!quote && (token === '"""' || token === "'''")) quote = token
+    let rest = lines[i]
+    while (rest) {
+      if (quote) {
+        const end = rest.indexOf(quote)
+        if (end < 0) break
+        rest = rest.slice(end + 3)
+        quote = ''
+      }
+      const start = Array.from(rest.matchAll(/"""|'''|#.*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g))
+        .find(([token]) => token === '"""' || token === "'''")
+      if (!start) break
+      quote = start[0]
+      rest = rest.slice(start.index + 3)
     }
   }
   return inside

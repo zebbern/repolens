@@ -4,7 +4,9 @@ import { resolveFileContents, type CodeIndex } from '../code-index'
 
 export const LOCKFILE_NAMES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']
 
-/** The most patterns that braces in one workspace pattern can stand for. */
+/** Limits for patterns from the scanned repository. Real ones are far below them. */
+const MAX_PATTERN_CHARS = 200
+const MAX_PATTERNS = 200
 const MAX_ALTERNATIVES = 100
 
 /** Write out `{a,b}/*` as `a/*` and `b/*`. */
@@ -110,7 +112,7 @@ export async function findLockedWorkspacePackages(codeIndex: CodeIndex, signal?:
     const patterns = [
       ...packageJsonPatterns(contents.get(`${root}package.json`) ?? ''),
       ...pnpmPatterns(contents.get(`${root}pnpm-workspace.yaml`) ?? ''),
-    ]
+    ].filter(pattern => pattern.length <= MAX_PATTERN_CHARS).slice(0, MAX_PATTERNS)
     const included = patterns.filter(pattern => !pattern.startsWith('!')).flatMap(expandBraces)
     const excluded = patterns.filter(pattern => pattern.startsWith('!')).flatMap(pattern => expandBraces(pattern.slice(1)))
     if (included.length === 0) continue

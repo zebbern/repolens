@@ -263,7 +263,7 @@ export const COMPOSITE_RULES: CompositeRule[] = [
     fileFilter: PY,
     requiredPatterns: [
       /def\s+(post|put|patch|delete)\s*\(self/,
-      /^\s*(?:from|import)\s+(?:django|rest_framework)\b|(?:APIView|ViewSet)\b/m,
+      /^[ \t]*(?:from|import)[ \t]+(?:django|rest_framework)\b|(?:APIView|ViewSet)\b/m,
     ],
     sinkPattern: /def\s+(post|put|patch|delete)\s*\(self/,
     mitigations: [/csrf|CsrfViewMiddleware|@csrf_protect/i],

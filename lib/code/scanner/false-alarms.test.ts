@@ -329,3 +329,23 @@ describe('files with many matches', () => {
     expect(performance.now() - started).toBeLessThan(2000)
   })
 })
+
+describe('code after a one-line docstring', () => {
+  it.each(["'''Don't commit this file.'''", '"""A 5" disk."""', "x = 1\n'''\nIt's\n'''"])('reports a password after %s', async (docstring) => {
+    expect(await findings({ 'src/config.py': `${docstring}\nDB_PASSWORD = 'letmein please'` }, 'hardcoded-password')).toHaveLength(1)
+  })
+})
+
+it.each(['func DESCBCEncrypt(plain, key []byte) {', 'newTripleDESCBCCipher(key)', 'DESECBEncrypt(x)'])('reports the DES mode in %s', async (code) => {
+  expect(await findings({ 'src/crypt.go': code }, 'weak-cipher-des')).toHaveLength(1)
+})
+
+it.each([
+  ['src/views.py', `class A:\n    def post(self, r):\n${'\n'.repeat(100_000)}`],
+  ['package.json', JSON.stringify({ workspaces: [`{${','.repeat(100_000)}}`] })],
+  ['package.json', JSON.stringify({ workspaces: ['{a}'.repeat(100_000)] })],
+])('stays fast with a hostile %s', async (path, code) => {
+  const started = performance.now()
+  await findings({ [path]: code, 'yarn.lock': '', 'packages/a/package.json': '{}' }, 'none')
+  expect(performance.now() - started).toBeLessThan(2000)
+})

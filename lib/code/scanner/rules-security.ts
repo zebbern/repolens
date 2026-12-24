@@ -852,7 +852,7 @@ export const SECURITY_RULES: ScanRule[] = [
     owasp: 'A02:2021 Cryptographic Failures',
     learnMoreUrl: 'https://cwe.mitre.org/data/definitions/327.html',
     // Not the end of a word such as CODES, nor the start of one such as DESC
-    pattern: 'DES(?<![A-Z]DES)(?![A-Z](?![a-z]))|DESEDE|TRIPLEDES|TDES(?<![A-Z]TDES)(?![A-Z])|ANDDES(?![A-Z])',
+    pattern: 'DES(?<![A-Z]DES)(?:(?![A-Z](?![a-z]))|(?=CBC|ECB|CFB|OFB|CTR|MAC))|DESEDE|TRIPLEDES|TDES(?<![A-Z]TDES)(?![A-Z])|ANDDES(?![A-Z])',
     patternOptions: { regex: true, caseSensitive: true },
     excludePattern: /\/\/|\/\*|\*|#|comment|doc|readme|\.md|describe|test|spec/i,
     confidence: 'medium',

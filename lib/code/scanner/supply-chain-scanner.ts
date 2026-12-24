@@ -15,8 +15,9 @@ const SUSPICIOUS_SCRIPT_PATTERNS = [
   /\bhttp:\/\//i,
   /\bhttps:\/\//i,
   /\beval\b/,
-  // A call, not a package runner such as `pnpm exec`
+  // A call or the shell command, not a package runner such as `pnpm exec`
   /\bexec\s*\(/,
+  /(?:^|[;&|("'])\s*exec\s/,
   /\bchild_process\b/,
   /\bBuffer\.from\b/,
   /\batob\b/,
@@ -109,7 +110,7 @@ function scanPackageJson(
       category: 'security',
       severity: 'warning',
       title: 'Missing Lockfile',
-      description: 'No package-lock.json, pnpm-lock.yaml, or yarn.lock found alongside this package.json. Without a lockfile, dependency versions are non-deterministic and vulnerable to substitution attacks.',
+      description: `No lockfile (${LOCKFILE_NAMES.join(', ')}) found alongside this package.json or at the root of its workspace. Without a lockfile, dependency versions are non-deterministic and vulnerable to substitution attacks.`,
       file: path,
       line: 1,
       column: 0,

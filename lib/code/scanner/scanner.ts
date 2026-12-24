@@ -386,7 +386,7 @@ function runRegexRules(
           && (
             isRuntimeCredentialReference(ruleMatch[0], rule.id, path)
             || isExcludedCredential(rule, lineContent, ruleMatch)
-            || isSafeMatch({ ruleId: rule.id, path, lines, lineIndex: i, match: ruleMatch, blockCommentLines })
+            || isSafeMatch({ ruleId: rule.id, path, lines, lineIndex: i, match: ruleMatch })
           )
         ) {
           ruleMatch = regex.exec(lineContent)

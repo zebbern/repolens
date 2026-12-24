@@ -4,7 +4,23 @@ import { resolveFileContents, type CodeIndex } from '../code-index'
 
 export const LOCKFILE_NAMES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']
 
-/** Match one path segment against a pattern with `*`, in time proportional to both lengths. */
+/** The most patterns that braces in one workspace pattern can stand for. */
+const MAX_ALTERNATIVES = 100
+
+/** Write out `{a,b}/*` as `a/*` and `b/*`. */
+function expandBraces(pattern: string): string[] {
+  const done: string[] = []
+  const open = [pattern]
+  while (open.length > 0 && open.length + done.length <= MAX_ALTERNATIVES) {
+    const next = open.pop()!
+    const braces = next.match(/\{([^{}]*)\}/)
+    if (!braces) done.push(next)
+    else for (const part of braces[1].split(',')) open.push(next.replace(braces[0], () => part))
+  }
+  return done
+}
+
+/** Match one path segment against a pattern with `*` and `?`, in time proportional to both lengths. */
 function matchesSegment(pattern: string, segment: string): boolean {
   let p = 0
   let s = 0
@@ -14,7 +30,7 @@ function matchesSegment(pattern: string, segment: string): boolean {
     if (pattern[p] === '*') {
       star = p++
       retry = s
-    } else if (pattern[p] === segment[s]) {
+    } else if (pattern[p] === '?' || pattern[p] === segment[s]) {
       p++
       s++
     } else if (star >= 0) {
@@ -45,16 +61,22 @@ function matchesFolder(pattern: string, folder: string): boolean {
   return reachable[segments.length]
 }
 
-/** The patterns in `packages:` of pnpm-workspace.yaml, written as a list. */
+const unquote = (text: string) => text.trim().replace(/^["']|["']$/g, '')
+
+/** The patterns in `packages:` of pnpm-workspace.yaml, written as a list below it or in brackets. */
 function pnpmPatterns(yaml: string): string[] {
   const patterns: string[] = []
   let inPackages = false
   for (const line of yaml.split('\n')) {
-    const entry = line.trim()
+    const entry = line.split(' #')[0].trim()
     if (!entry || entry.startsWith('#')) continue
     if (entry.startsWith('- ')) {
-      if (inPackages) patterns.push(entry.slice(2).split(' #')[0].trim().replace(/^["']|["']$/g, ''))
-    } else inPackages = /^packages\s*:$/.test(line.split(' #')[0].trimEnd())
+      if (inPackages) patterns.push(unquote(entry.slice(2)))
+    } else {
+      const [key, value = ''] = line.trimStart() === line ? entry.split(/:(.*)/) : ['']
+      inPackages = unquote(key) === 'packages'
+      if (inPackages && value.trim().startsWith('[')) patterns.push(...value.trim().replace(/^\[|\]$/g, '').split(',').map(unquote))
+    }
   }
   return patterns
 }
@@ -89,8 +111,8 @@ export async function findLockedWorkspacePackages(codeIndex: CodeIndex, signal?:
       ...packageJsonPatterns(contents.get(`${root}package.json`) ?? ''),
       ...pnpmPatterns(contents.get(`${root}pnpm-workspace.yaml`) ?? ''),
     ]
-    const included = patterns.filter(pattern => !pattern.startsWith('!'))
-    const excluded = patterns.filter(pattern => pattern.startsWith('!')).map(pattern => pattern.slice(1))
+    const included = patterns.filter(pattern => !pattern.startsWith('!')).flatMap(expandBraces)
+    const excluded = patterns.filter(pattern => pattern.startsWith('!')).flatMap(pattern => expandBraces(pattern.slice(1)))
     if (included.length === 0) continue
     for (const packageFolder of packageFolders) {
       if (packageFolder === root || !packageFolder.startsWith(root)) continue

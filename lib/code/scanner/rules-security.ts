@@ -852,7 +852,7 @@ export const SECURITY_RULES: ScanRule[] = [
     owasp: 'A02:2021 Cryptographic Failures',
     learnMoreUrl: 'https://cwe.mitre.org/data/definitions/327.html',
     // Not the end of a word such as CODES, nor the start of one such as DESC
-    pattern: 'DES(?<![A-Z]DES)(?![A-Z](?![a-z]))',
+    pattern: 'DES(?<![A-Z]DES)(?![A-Z](?![a-z]))|DESEDE|TRIPLEDES|TDES(?<![A-Z]TDES)(?![A-Z])|ANDDES(?![A-Z])',
     patternOptions: { regex: true, caseSensitive: true },
     excludePattern: /\/\/|\/\*|\*|#|comment|doc|readme|\.md|describe|test|spec/i,
     confidence: 'medium',
@@ -882,9 +882,9 @@ export const SECURITY_RULES: ScanRule[] = [
     cwe: 'CWE-327',
     owasp: 'A02:2021 Cryptographic Failures',
     learnMoreUrl: 'https://cwe.mitre.org/data/definitions/327.html',
-    // Not a part of a hash
-    pattern: 'ECB(?<![0-9a-f]{8}ECB)(?![0-9a-f]{8})',
-    patternOptions: { regex: true },
+    // Not a part of a word such as execBuffer, nor of a hash or UUID
+    pattern: '(?:ECB(?<=(?:^|[^A-Z]|AES|DES|FISH)ECB)|Ecb|ecb(?<=(?:^|[^a-z]|aes|des|fish)ecb))(?<![0-9a-fA-F]{11})(?!\\d|[0-9a-fA-F]{8}|-[0-9a-fA-F]{4}-)',
+    patternOptions: { regex: true, caseSensitive: true },
     excludePattern: /\/\/|\/\*|\*|#|comment|doc|readme|\.md|describe|test|spec/i,
     confidence: 'medium',
   },

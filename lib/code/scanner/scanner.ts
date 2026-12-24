@@ -26,6 +26,8 @@ import { scanStructuralIssues } from './structural-scanner'
 import { scanSupplyChain } from './supply-chain-scanner'
 import { classifyLine, computeBlockCommentLines, hasInlineSuppression, hasSanitizerNearby, computeDynamicConfidence } from './context-classifier'
 import { gradedFileFilter } from './graded-files'
+import { evaluatesOnlyFixedText, isSafeMatch } from './safe-matches'
+import { findLockedWorkspacePackages, LOCKFILE_NAMES } from './workspaces'
 import { isLikelyRealSecret } from './entropy'
 import { getAST, analyzeAST, AST_LANGUAGES, clearASTCache } from './ast-analyzer'
 import { isTaintEligible, trackTaint, taintFlowsToIssues } from './taint-tracker'
@@ -381,7 +383,11 @@ function runRegexRules(
         let ruleMatch = regex.exec(lineContent)
         while (
           ruleMatch
-          && (isRuntimeCredentialReference(ruleMatch[0], rule.id, path) || isExcludedCredential(rule, lineContent, ruleMatch))
+          && (
+            isRuntimeCredentialReference(ruleMatch[0], rule.id, path)
+            || isExcludedCredential(rule, lineContent, ruleMatch)
+            || isSafeMatch({ ruleId: rule.id, path, lines, lineIndex: i, match: ruleMatch, blockCommentLines })
+          )
         ) {
           ruleMatch = regex.exec(lineContent)
         }
@@ -838,6 +844,13 @@ function deduplicateIssues(
     }
   }
 
+  for (const issue of issues) {
+    if (issue.ruleId !== 'eval-usage' || issue.severity !== 'critical') continue
+    const file = scanCodeIndex.files.get(issue.file)
+    const line = file && getFileLines(file)[issue.line - 1]
+    if (line && evaluatesOnlyFixedText(line)) issue.severity = 'warning'
+  }
+
   // Batched scans cannot cap AST fallbacks until every regex batch has run.
   // Retain only the latest candidates that a single reverse pass over the
   // whole index would select; the total count preserves truthful overflow
@@ -1227,6 +1240,7 @@ async function scanIssuesAsyncImpl(
     accumulator.rulesEvaluated += COMPOSITE_RULES.length
     const supplyChainRuleIds = new Set<string>()
     let sawContentBatch = false
+    let lockedPackages: Set<string> | undefined
     let regexRulesRecorded = false
     const compiledRuleIndex = buildCompiledRuleIndex(presentExtensions)
     const pathsToResolve = Array.from(filesToScan.keys())
@@ -1328,12 +1342,13 @@ async function scanIssuesAsyncImpl(
           scanCompositeRules(batchCodeIndex).filter(issue => filesToScan.has(issue.file)),
         )
       })
-      await runAsyncEngine(accumulator, 'supply-chain', failureMode, () => {
+      await runAsyncEngine(accumulator, 'supply-chain', failureMode, async () => {
+        lockedPackages ??= await findLockedWorkspacePackages(codeIndex, signal)
         let supplyChainFiles: Map<string, FileEntry> | null = null
         for (const path of batchFilesToScan.keys()) {
           if ((path.split('/').pop() || '') !== 'package.json') continue
           const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''
-          for (const lockfileName of ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']) {
+          for (const lockfileName of LOCKFILE_NAMES) {
             const lockfilePath = `${directory}${lockfileName}`
             if (batchFilesToScan.has(lockfilePath)) continue
             const lockfile = codeIndex.files.get(lockfilePath)
@@ -1356,7 +1371,7 @@ async function scanIssuesAsyncImpl(
                 .reduce((sum, file) => sum + file.lineCount, 0),
             }
           : batchCodeIndex
-        const supplyChainIssues = scanSupplyChain(supplyChainCodeIndex)
+        const supplyChainIssues = scanSupplyChain(supplyChainCodeIndex, lockedPackages)
           .filter(issue => filesToScan.has(issue.file))
         for (const issue of supplyChainIssues) supplyChainRuleIds.add(issue.ruleId)
         addIssues(accumulator, supplyChainIssues)

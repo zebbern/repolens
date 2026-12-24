@@ -213,6 +213,8 @@ repolens/                       # Next.js application root
 │   │       ├── context-classifier.ts # Line context classification for FP reduction
 │   │       ├── risk-scorer.ts        # CVSS-based risk scoring
 │   │       ├── graded-files.ts       # Chooses the files that count towards the grades
+│   │       ├── safe-matches.ts       # Recognises harmless code that a rule's pattern matches
+│   │       ├── workspaces.ts         # Finds monorepo packages that the root lockfile covers
 │   │       ├── fix-generator.ts      # Code fix suggestion generation
 │   │       ├── ai-validator.ts       # LLM-based finding validation
 │   │       ├── constants.ts          # Shared constants (file filters, thresholds)

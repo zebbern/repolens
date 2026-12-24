@@ -193,10 +193,11 @@ describe('buildExportableAnalysis', () => {
   })
 
   it('serializes scan results with ISO date', () => {
-    const scanResults = createScanResults()
+    const scanResults = { ...createScanResults(), ungradedIssueCount: 3 }
     const result = buildExportableAnalysis(createRepo(), createCodeIndex(), null, scanResults)
 
     expect(result.issues).not.toBeNull()
+    expect(result.issues!.ungradedIssueCount).toBe(3)
     expect(result.issues!.scannedAt).toBe('2025-01-15T12:00:00.000Z')
     expect(result.issues!.healthGrade).toBe('A')
     expect(result.issues!.healthScore).toBe(95)

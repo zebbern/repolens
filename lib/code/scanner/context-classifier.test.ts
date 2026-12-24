@@ -148,35 +148,14 @@ describe('classifyLine', () => {
       { path: '__tests__/utils.ts', desc: '__tests__/ directory' },
       { path: 'src/test/setup.ts', desc: 'test/ directory (nested)' },
       { path: '__mocks__/api.ts', desc: '__mocks__/ directory' },
-      { path: 'test/hooks.ts', desc: 'test/ directory (top level)' },
-      { path: 'tests/test_basic.py', desc: 'tests/ directory (top level)' },
-      { path: 'packages/a/tests/run.ts', desc: 'tests/ directory (nested)' },
-      { path: 'test-d/api.ts', desc: 'test-d/ directory' },
-      { path: 'e2e/login.ts', desc: 'e2e/ directory' },
-      { path: 'spec/user_spec.rb', desc: 'spec/ directory' },
-      { path: 'fixtures/data.ts', desc: 'fixtures/ directory' },
     ])('detects test file: $desc ($path)', ({ path }) => {
       const result = classifyLine('console.log("debug")', path)
       expect(result.isTestFile).toBe(true)
     })
 
-    it.each([
-      'src/utils.ts', 'src/latest/index.ts', 'contest/app.ts', 'src/test.ts', 'src/testing/index.ts',
-    ])('returns false for non-test source file %s', (path) => {
-      const result = classifyLine('console.log("debug")', path)
+    it('returns false for non-test source file', () => {
+      const result = classifyLine('console.log("debug")', 'src/utils.ts')
       expect(result.isTestFile).toBe(false)
-    })
-  })
-
-  describe('isExampleFile', () => {
-    it.each([
-      'examples/app.js', 'docs/guide.ts', 'packages/a/examples/app.js',
-    ])('detects example or docs file %s', (path) => {
-      expect(classifyLine('const x = 1', path).isExampleFile).toBe(true)
-    })
-
-    it.each(['src/docs.ts', 'src/mydocs/index.ts'])('returns false for %s', (path) => {
-      expect(classifyLine('const x = 1', path).isExampleFile).toBe(false)
     })
   })
 

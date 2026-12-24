@@ -7,7 +7,7 @@ import type { ScanResults, CodeIssue } from '@/lib/code/issue-scanner'
 import type { CodeIndex } from '@/lib/code/code-index'
 import type { GitHubRepo } from '@/types/repository'
 import type { ProjectSummary } from '@/lib/diagrams/types'
-import { ungradedIssuesNotice } from '@/lib/code/scanner/grade-notice'
+import { ungradedIssuesNotice } from '@/lib/code/scanner/graded-files'
 import { coverageNotice } from '@/lib/repository'
 
 // ---------------------------------------------------------------------------
@@ -125,6 +125,8 @@ export function exportSummaryClipboard(
   }
   if (scanResults) {
     parts.push(`- Health: ${scanResults.healthGrade} (score: ${scanResults.healthScore})`)
+    const gradeNotice = ungradedIssuesNotice(scanResults)
+    if (gradeNotice) parts.push(`- ${gradeNotice}`)
     parts.push(`- Issues: ${scanResults.summary.critical} critical, ${scanResults.summary.warning} warning, ${scanResults.summary.info} info`)
   }
   return parts.join('\n')

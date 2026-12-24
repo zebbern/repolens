@@ -1842,6 +1842,8 @@ describe('trackTaint — terminating statement reachability', () => {
     ['a receiver that is not known', 'function handler(req, runner) { runner.exec(req.query.q) }'],
     ['a variable that is reassigned', 'function handler(req) { let run = /a/; run = shell; run.exec(req.query.q) }'],
     ['a shadowing parameter', 'const run = /a/; function handler(req, run) { run.exec(req.query.q) }'],
+    ['a default taken from a regex', 'function handler(req, shell) { const { run = shell } = /a/; run.exec(req.query.q) }'],
+    ['an imported RegExp', "import { RegExp } from './shell'; function handler(req) { new RegExp().exec(req.query.q) }"],
     ['a regex used for something else', 'function handler(req) { exec(req.query.q.match(/a/)) }'],
   ])('still reports exec() on %s', (_name, code) => {
     expect(getFlows(code).map(flow => flow.sink.type)).toEqual(['command-injection'])

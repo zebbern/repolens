@@ -1,7 +1,7 @@
 "use client"
 
 import type { ScanResults } from '@/lib/code/issue-scanner'
-import { ungradedIssuesNotice } from '@/lib/code/scanner/grade-notice'
+import { ungradedIssuesNotice } from '@/lib/code/scanner/graded-files'
 import type { BatchProgress } from '@/hooks/use-batch-operations'
 import { GRADE_CONFIG, getRiskScoreColor } from './constants'
 import { cn } from '@/lib/utils'

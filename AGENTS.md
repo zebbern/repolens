@@ -212,7 +212,7 @@ repolens/                       # Next.js application root
 │   │       ├── entropy.ts            # Shannon entropy for secret detection
 │   │       ├── context-classifier.ts # Line context classification for FP reduction
 │   │       ├── risk-scorer.ts        # CVSS-based risk scoring
-│   │       ├── grade-notice.ts       # Says how many findings the grades leave out
+│   │       ├── graded-files.ts       # Chooses the files that count towards the grades
 │   │       ├── fix-generator.ts      # Code fix suggestion generation
 │   │       ├── ai-validator.ts       # LLM-based finding validation
 │   │       ├── constants.ts          # Shared constants (file filters, thresholds)

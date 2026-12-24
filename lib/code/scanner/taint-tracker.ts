@@ -5,7 +5,7 @@
 // without passing through a sanitizer.
 
 import _traverse from '@babel/traverse'
-import type { NodePath } from '@babel/traverse'
+import type { NodePath, Scope } from '@babel/traverse'
 import * as t from '@babel/types'
 import type { ParseResult } from '@babel/parser'
 import type { File } from '@babel/types'
@@ -1717,7 +1717,7 @@ function matchInvocationSink(
   const sink = sinks
     .filter(sink => sink.name !== 'setAttribute(on*)')
     .find(sink => execPattern(sink.pattern, `${prefix}${callee}(`))
-  if (sink?.name === 'exec()' && isRegExpExec(node.callee, invocationPath)) return undefined
+  if (sink?.name === 'exec()' && isRegExpExec(node.callee, invocationPath.scope)) return undefined
   if (sink?.type === 'nosql-injection' && !hasNoSqlReceiverEvidence(node, state, invocationPath, lines)) {
     return undefined
   }
@@ -1725,17 +1725,24 @@ function matchInvocationSink(
 }
 
 /** `RegExp.prototype.exec` searches text. Only a receiver that is provably a regular expression counts. */
-function isRegExpExec(callee: t.Node, invocationPath: NodePath): boolean {
+function isRegExpExec(callee: t.Node, scope: Scope): boolean {
   if (!t.isMemberExpression(callee) && !t.isOptionalMemberExpression(callee)) return false
-  if (isRegExpExpression(callee.object)) return true
+  if (isRegExpExpression(callee.object, scope)) return true
   if (!t.isIdentifier(callee.object)) return false
-  const binding = invocationPath.scope.getBinding(callee.object.name)
-  return Boolean(binding?.constant && binding.path.isVariableDeclarator() && isRegExpExpression(binding.path.node.init))
+  const binding = scope.getBinding(callee.object.name)
+  return Boolean(
+    binding?.constant
+    && binding.path.isVariableDeclarator()
+    && t.isIdentifier(binding.path.node.id)
+    && isRegExpExpression(binding.path.node.init, binding.path.scope),
+  )
 }
 
-function isRegExpExpression(node: t.Node | null | undefined): boolean {
+function isRegExpExpression(node: t.Node | null | undefined, scope: Scope): boolean {
   return t.isRegExpLiteral(node)
-    || ((t.isNewExpression(node) || t.isCallExpression(node)) && t.isIdentifier(node.callee, { name: 'RegExp' }))
+    || ((t.isNewExpression(node) || t.isCallExpression(node))
+      && t.isIdentifier(node.callee, { name: 'RegExp' })
+      && !scope.hasBinding('RegExp', true))
 }
 
 function hasSqlPlaceholder(node: t.Node, state: TaintState): boolean {

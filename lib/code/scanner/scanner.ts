@@ -16,7 +16,7 @@ import type {
   ScanDiagnostics,
   ScanEngine,
 } from './types'
-import { SKIP_VENDORED, SCANNER_EXCLUDE_PATTERNS, ALL_CODE, detectLanguages, isExemptFromRuleCap } from './constants'
+import { SKIP_VENDORED, SCANNER_EXCLUDE_PATTERNS, detectLanguages, isExemptFromRuleCap } from './constants'
 import { SECURITY_RULES } from './rules-security'
 import { SECURITY_LANG_RULES } from './rules-security-lang'
 import { BAD_PRACTICE_RULES, RELIABILITY_RULES } from './rules-quality'
@@ -24,7 +24,8 @@ import { FRAMEWORK_RULES } from './rules-framework'
 import { COMPOSITE_RULES, scanCompositeRules } from './rules-composite'
 import { scanStructuralIssues } from './structural-scanner'
 import { scanSupplyChain } from './supply-chain-scanner'
-import { classifyLine, computeBlockCommentLines, hasInlineSuppression, hasSanitizerNearby, computeDynamicConfidence, isExampleOrDocsFile, isTestFile } from './context-classifier'
+import { classifyLine, computeBlockCommentLines, hasInlineSuppression, hasSanitizerNearby, computeDynamicConfidence } from './context-classifier'
+import { gradedFileFilter } from './graded-files'
 import { isLikelyRealSecret } from './entropy'
 import { getAST, analyzeAST, AST_LANGUAGES, clearASTCache } from './ast-analyzer'
 import { isTaintEligible, trackTaint, taintFlowsToIssues } from './taint-tracker'
@@ -695,22 +696,6 @@ interface HealthGrades {
   qualityGrade: HealthGrade
 }
 
-const DOCUMENT_FILE = /\.(?:mdx?|rst)$/i
-
-/**
- * Choose the files that the grades cover: product code, not tests, docs or examples.
- * A repository without any other source code is graded on all of its files.
- */
-function gradedFileFilter(codeIndex: CodeIndex): (path: string) => boolean {
-  const isProductFile = (path: string) =>
-    !isTestFile(path) && !isExampleOrDocsFile(path) && !DOCUMENT_FILE.test(path)
-  for (const path of codeIndex.files.keys()) {
-    const isCode = ALL_CODE.some(extension => path.toLowerCase().endsWith(extension))
-    if (isCode && isProductFile(path)) return isProductFile
-  }
-  return () => true
-}
-
 function computeHealthGrades(issues: CodeIssue[], sloc: number): HealthGrades {
   // Overall health score — absolute severity-based
   const critCount = issues.filter(i => i.severity === 'critical').length
@@ -1076,7 +1061,7 @@ function finalizeScan(
   }
   const projectRiskScore = scoreProject(issues)
   const riskDistribution = getRiskDistribution(issues)
-  const isGraded = gradedFileFilter(codeIndex)
+  const isGraded = gradedFileFilter(codeIndex.files.keys(), filesToScan.keys())
   let sloc = 0
   let gradedSloc = 0
   for (const [path, file] of filesToScan) {

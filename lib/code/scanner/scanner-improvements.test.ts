@@ -242,6 +242,12 @@ describe('health score normalization', () => {
       },
     )
 
+    it('keeps quality findings in the list', async () => {
+      const result = await scanFiles({ 'src/app.ts': 'export const x = 1', 'test/run.ts': 'console.log("debug")' })
+      expect(result.issues.map(issue => issue.ruleId)).toContain('console-log')
+      expect(result.ungradedIssueCount).toBe(result.issues.length)
+    })
+
     it('lists a password in a README without grading it', async () => {
       const result = await scanFiles({
         'src/app.ts': 'export const x = 1',

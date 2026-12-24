@@ -285,7 +285,7 @@ Each rule keeps at most `MAX_PER_RULE` (15) findings per scan; Tree-sitter rules
 - **Health Grade**: A–F based on absolute severity penalty (critical: -30, warning: -8, info: -2). Critical issues cap the score at 35.
 - **Security Grade**: Same formula but only security-category issues.
 - **Quality Grade**: Density-based (issues per KLOC).
-- **Graded files**: The three grades leave out test, docs, and example files (`isTestFile()` and `isExampleOrDocsFile()` in `context-classifier.ts`), and Markdown and reStructuredText files. Their issues stay in the list, the totals, and the risk scores. A repository without other source code is graded on all of its files.
+- **Graded files**: The three grades cover product code only. `gradedFileFilter()` in `graded-files.ts` leaves out tests, Markdown, and the docs and example folders at the top of a repository or package. Their issues stay in the list, the totals, the risk scores, and the Issues / KLOC figure. A scan without product code is graded on all of its files.
 - **Compliance**: Maps issues to OWASP Top 10 2025 and CWE Top 25 2024 via `compliance-matrix.ts`.
 
 ### Suppression and Context

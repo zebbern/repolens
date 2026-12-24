@@ -407,6 +407,11 @@ describe('Category C: Injection — Command', () => {
     expect(hits[0].cwe).toBe('CWE-78')
   })
 
+  it('does not report a regular expression literal that searches a template literal', async () => {
+    const result = await scanCode('src/app.ts', 'const m = /a+/gi.exec(`${left}/${right}`)', 'typescript')
+    expect(issuesForRule(result.issues, 'command-injection-template')).toEqual([])
+  })
+
   it('C4: detects child_process.exec(command)', async () => {
     const code = 'child_process.exec(command)'
     const result = await scanCode('src/app.ts', code, 'typescript')
@@ -1254,6 +1259,7 @@ describe('Detection Rate Report', () => {
 
     // --- Category C: Command injection ---
     await check('eval', 'eval-usage', 'eval(userInput)', 'src/a.ts', 'typescript')
+    await check('exec template after a division', 'command-injection-template', 'const x = a / b; cp.exec(`rm ${path}`)', 'src/a.ts', 'typescript')
     await check('exec template', 'command-injection-template', 'exec(`rm -rf ${path}`)', 'src/a.ts', 'typescript')
     await check('Python exec', 'python-exec', 'exec(user_input)', 'src/a.py', 'python')
     await check('Python subprocess', 'python-subprocess-shell', 'subprocess.run(cmd, shell=True)', 'src/a.py', 'python')

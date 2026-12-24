@@ -161,7 +161,8 @@ export const SECURITY_RULES: ScanRule[] = [
     cwe: 'CWE-78',
     owasp: 'A03:2021 Injection',
     learnMoreUrl: 'https://cwe.mitre.org/data/definitions/78.html',
-    pattern: '(?:child_process\\.exec|execSync|exec)\\s*\\(\\s*`',
+    // `/x/.exec(` searches text. The lookbehind comes after `exec` so that it runs only where that matched.
+    pattern: '(?:child_process\\.exec|execSync|exec(?<!/[dgimsuvy]*\\.exec))\\s*\\(\\s*`',
     patternOptions: { regex: true },
     fileFilter: JS_TS,
     excludeFiles: /rules-security|rules-security-lang|rules-quality|rules-framework|rules-composite/i,

@@ -312,6 +312,12 @@ describe('exportSummaryClipboard', () => {
     expect(text).toContain('Circular deps: 0')
   })
 
+  it('says how many findings the health grade leaves out', () => {
+    const results = { ...createScanResults({}, [createIssue()]), ungradedIssueCount: 1 }
+    const text = exportSummaryClipboard(createRepo(), createCodeIndex(), null, results)
+    expect(text).toContain('- Grades leave out 1 finding in test, docs, and example files.')
+  })
+
   it('includes health and issue counts when scan results provided', () => {
     const issues = [
       createIssue({ severity: 'critical' }),

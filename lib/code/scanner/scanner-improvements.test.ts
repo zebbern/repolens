@@ -278,8 +278,8 @@ describe('health score normalization', () => {
       const messy = Array.from({ length: 10 }, (_, i) => `console.log("debug ${i}")`).join('\n')
       const alone = await scanFiles({ 'src/app.ts': messy })
       const withTests = await scanFiles({ 'src/app.ts': messy, 'test/run.ts': 'export {}\n'.repeat(5_000) })
-      expect(alone.qualityGrade).toBe('F')
-      expect(withTests.qualityGrade).toBe('F')
+      expect(alone.qualityGrade).toBe('B')
+      expect(withTests.qualityGrade).toBe('B')
     })
 
     it('grades a repository that has nothing else', async () => {
@@ -498,19 +498,23 @@ describe('overall health grade', () => {
     let index = createEmptyIndex()
     for (let start = 0; start < lineCount; start += 200) {
       const lines = Array.from({ length: Math.min(200, lineCount - start) }, () => '')
-      findings.splice(0, 20).forEach((line, i) => { lines[i] = line })
+      findings.splice(0, 100).forEach((line, i) => { lines[i] = line })
       index = indexFile(index, `src/file${start}.ts`, lines.join('\n'), 'typescript')
     }
     return scan(index, null)
   }
   const logs = (count: number) => Array.from({ length: count }, (_, i) => `console.log("step ${i}")`)
+  /** 60 findings, in four rules because a rule lists at most 15. */
+  const manyFindings = Array.from({ length: 15 }, (_, i) => [
+    `console.log("step ${i}")`, `var old${i} = ''`, `let loose${i}: any`, '// eslint-disable-next-line',
+  ]).flat()
 
   it.each([
     // lines, findings, security, quality, health, lowest and highest score of the health grade
     [2000, logs(15), 'A', 'B', 'B', 75, 89],
     [4000, logs(15), 'A', 'A', 'A', 90, 100],
-    [600, logs(15), 'A', 'C', 'C', 60, 74],
-    [200, logs(15), 'A', 'F', 'F', 0, 39],
+    [1000, logs(15), 'A', 'C', 'C', 60, 74],
+    [1000, manyFindings, 'A', 'F', 'F', 0, 39],
     [4000, ['el.innerHTML = content'], 'B', 'A', 'B', 75, 89],
     [4000, ['eval(input)'], 'F', 'A', 'F', 0, 35],
     [4000, [], 'A', 'A', 'A', 100, 100],
@@ -519,6 +523,23 @@ describe('overall health grade', () => {
     expect([result.securityGrade, result.qualityGrade, result.healthGrade]).toEqual([security, quality, health])
     expect(result.healthScore).toBeGreaterThanOrEqual(min)
     expect(result.healthScore).toBeLessThanOrEqual(max)
+  })
+
+  it.each([
+    [30, 1, 'A'],
+    [100, 3, 'A'],
+    [100, 5, 'B'],
+    [100, 15, 'C'],
+  ])('counts a repository of %i lines with %i notes as 1,000 lines', async (lines, notes, grade) => {
+    const small = await scanRepository(lines, logs(notes))
+    const large = await scanRepository(1000, logs(notes))
+    expect([small.qualityGrade, small.healthGrade]).toEqual([grade, grade])
+    expect(small.healthScore).toBe(large.healthScore)
+  })
+
+  it('does not hide many findings in a small repository', async () => {
+    const result = await scanRepository(200, [...manyFindings])
+    expect([result.qualityGrade, result.healthGrade]).toEqual(['F', 'F'])
   })
 
   it('gives a lower score for more quality findings with the same grade', async () => {

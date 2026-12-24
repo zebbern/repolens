@@ -722,9 +722,12 @@ const QUALITY_RANGES = [
   { from: 50, to: 100, best: 39, worst: 0 },
 ]
 
+/** Without a minimum, a few minor notes would fail a small repository. */
+const MIN_QUALITY_SLOC = 1000
+
 /** Density-based scoring: quality findings weigh less in a larger repository. */
 function scoreQuality(issues: CodeIssue[], sloc: number): number {
-  const density = (issues.length / Math.max(sloc, 1)) * 1000
+  const density = (issues.length / Math.max(sloc, MIN_QUALITY_SLOC)) * 1000
   const range = QUALITY_RANGES.find(({ to }) => density < to)
   if (!range) return 0
   const position = (density - range.from) / (range.to - range.from)

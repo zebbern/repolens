@@ -205,4 +205,22 @@ describe('fetcher error messages', () => {
     expect(result).toMatchObject({ status: 'complete', requestCount: 2, tree: [{ path: 'a.ts' }] })
     expect(cancel).toHaveBeenCalled()
   })
+
+  it('lists a tree that GitHub cut off through Git, and logs when that fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const sha = 'a'.repeat(40)
+    const file = { path: 'a.ts', mode: '100644', type: 'blob' as const, sha: 'a' }
+    mockFetch.mockImplementation(async () => Response.json({ sha, tree: [], truncated: true }))
+    const fetchGitTree = vi.fn().mockResolvedValue({ tree: { sha, tree: [file], truncated: false }, bytes: 1 })
+
+    await expect(fetchRepoTree('owner', 'repo', 'main', { token: 'secret', fetchGitTree }))
+      .resolves.toMatchObject({ status: 'complete', requestCount: 2, tree: [file] })
+    expect(fetchGitTree).toHaveBeenCalledWith('owner', 'repo', sha, { token: 'secret', signal: expect.any(AbortSignal) })
+    expect(warn).not.toHaveBeenCalled()
+
+    fetchGitTree.mockRejectedValue(new Error('Git is down'))
+    await fetchRepoTree('owner', 'repo', 'main', { token: 'secret', fetchGitTree })
+    expect(warn).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+  })
 })

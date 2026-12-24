@@ -242,6 +242,7 @@ repolens/                       # Next.js application root
 │   │   ├── graphql.ts          # GitHub GraphQL API utility
 │   │   ├── indexing-pipeline.ts # Zipball download → CodeIndex build, per-file fetch fallback, caching
 │   │   ├── tree-resolver.ts    # resolveRepoTree(): bounded repo tree resolution
+│   │   ├── git-tree.ts         # fetchGitTree(): whole tree of a very large repo in one Git request (server only)
 │   │   ├── linked-tree.ts      # Branch, tag or commit of a GitHub link; getRepoRef()
 │   │   ├── request-signal.ts   # fetchGitHub() with caller cancellation and timeout
 │   │   ├── fetch-utils.ts      # Concurrency-limited parallel task executor
@@ -507,6 +508,20 @@ The GitHub REST API does not support blame. `lib/github/graphql.ts` provides a l
 - Add new color tokens as CSS custom properties in `globals.css` (both light and dark variants).
 - Register them in the `@theme` block in `globals.css` with the `--color-token: hsl(var(--token))` pattern.
 - Use semantic names (e.g., `--status-error`, `--interactive-hover`), not color values.
+
+## Agent skills
+
+### Issue tracker
+
+Local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default role names, unchanged. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

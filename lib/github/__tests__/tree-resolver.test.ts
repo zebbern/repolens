@@ -36,6 +36,82 @@ describe('resolveRepoTree', () => {
     expect(fetchTree).not.toHaveBeenCalledWith(expect.objectContaining({ sha: 'docs', recursive: false }))
   })
 
+  describe('when GitHub cuts the listing off and the whole commit can be listed', () => {
+    const SHA = 'a'.repeat(40)
+    const unsized = (path: string, sha = path) => ({ path, sha, mode: '100644', type: 'blob' as const })
+    const cutOff = tree(SHA, [dir('src'), blob('src/a.ts', 'a')], true)
+    /** Answers the folder walk, which is used when the whole commit cannot be listed. */
+    const folders = () => vi.fn(async ({ sha, recursive }: { sha: string; recursive: boolean }) => {
+      if (sha === 'main') return cutOff
+      if (sha === SHA && !recursive) return tree(SHA, [dir('src')])
+      if (sha === 'src') return tree('src', [blob('a.ts', 'a'), blob('b.ts', 'b')])
+      throw new Error(`unexpected ${sha} ${recursive}`)
+    })
+
+    it('needs one more request, and keeps the file sizes that are known', async () => {
+      const fetchTree = folders()
+      const fetchWholeTree = vi.fn(async () => ({
+        tree: tree(SHA, [dir('src'), unsized('src/a.ts', 'a'), unsized('src/b.ts', 'b')]), bytes: 10,
+      }))
+
+      await expect(resolveRepoTree('main', fetchTree, { fetchWholeTree })).resolves.toEqual({
+        status: 'complete', sha: SHA, truncated: false, requestCount: 2,
+        tree: [dir('src'), blob('src/a.ts', 'a'), unsized('src/b.ts', 'b')],
+      })
+      expect(fetchWholeTree).toHaveBeenCalledWith({ sha: SHA, signal: expect.any(AbortSignal) })
+      expect(fetchTree).toHaveBeenCalledTimes(1)
+    })
+
+    it.each<[string, () => Promise<{ tree: RepoTree; bytes: number }>]>([
+      ['fails', async () => { throw new Error('Git is down') }],
+      ['is too large', async () => { throw new ResponseBodyTooLargeError(1) }],
+      ['is cut off as well', async () => ({ tree: tree(SHA, [], true), bytes: 1 })],
+    ])('reads folder by folder when that %s', async (_name, fetchWholeTree) => {
+      const result = await resolveRepoTree('main', folders(), { fetchWholeTree })
+
+      expect(result).toMatchObject({ status: 'complete', requestCount: 4 })
+      expect(result).not.toHaveProperty('failureDetails')
+      expect(result.tree.map(item => item.path)).toEqual(['src', 'src/a.ts', 'src/b.ts'])
+    })
+
+    // A partial tree without a passing cause is shared through the CDN for minutes.
+    it('reports that failure when the tree stays partial, because the next try may succeed', async () => {
+      const fetchWholeTree = async () => { throw new Error('Git is down') }
+      await expect(resolveRepoTree('main', folders(), { fetchWholeTree, maxRequests: 3 })).resolves.toMatchObject({
+        status: 'partial', reasons: ['request-budget-exceeded', 'fetch-failed'],
+        // The page shows a detail when there are no files, and the folder that is missing says more.
+        failureDetails: [{ path: 'src', reason: 'request-budget-exceeded' }],
+      })
+    })
+
+    it('does not call a commit that is too large a passing failure', async () => {
+      const fetchWholeTree = async () => { throw new ResponseBodyTooLargeError(1) }
+      await expect(resolveRepoTree('main', folders(), { fetchWholeTree, maxRequests: 3 })).resolves.toMatchObject({
+        status: 'partial', reasons: ['request-budget-exceeded'],
+      })
+    })
+
+    it('does not ask for the whole commit when the listing is complete', async () => {
+      const fetchWholeTree = vi.fn()
+      await resolveRepoTree('main', vi.fn().mockResolvedValue(tree(SHA, [blob('a')])), { fetchWholeTree })
+      expect(fetchWholeTree).not.toHaveBeenCalled()
+    })
+
+    it('reports a commit with more entries than the limit as partial', async () => {
+      const fetchWholeTree = async () => ({ tree: tree(SHA, ['a', 'b', 'c', 'd'].map(path => unsized(path))), bytes: 1 })
+      await expect(resolveRepoTree('main', folders(), { fetchWholeTree, maxEntries: 4 })).resolves.toMatchObject({
+        status: 'partial', reasons: ['limit-exceeded'], requestCount: 2, tree: { length: 4 },
+      })
+    })
+
+    it('stops when the caller gives up', async () => {
+      const caller = new AbortController()
+      const reason = new DOMException('Client disconnected', 'AbortError')
+      const fetchWholeTree = async () => { caller.abort(reason); throw reason }
+      await expect(resolveRepoTree('main', folders(), { fetchWholeTree, signal: caller.signal })).rejects.toBe(reason)
+    })
+  })
+
   describe('when the recursive root is too large to read', () => {
     const LIMIT = 100
     type Fetched = { tree: RepoTree; bytes: number }

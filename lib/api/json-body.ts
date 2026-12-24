@@ -3,8 +3,8 @@ import { apiError } from './error'
 export const MAX_API_KEY_REQUEST_BODY_BYTES = 4 * 1024
 
 export class ResponseBodyTooLargeError extends Error {
-  constructor(public readonly maxBytes: number) {
-    super(`Response body exceeds ${maxBytes} bytes`)
+  constructor(public readonly maxBytes: number, message = `Response body exceeds ${maxBytes} bytes`) {
+    super(message)
     this.name = 'ResponseBodyTooLargeError'
   }
 }
@@ -14,11 +14,8 @@ export interface BoundedJsonResponse<T> {
   bytes: number
 }
 
-/** Read and parse an upstream JSON response without buffering past maxBytes. */
-export async function readBoundedJsonResponse<T>(
-  response: Response,
-  maxBytes: number,
-): Promise<BoundedJsonResponse<T>> {
+/** Read an upstream response without buffering past maxBytes. */
+export async function readBoundedBody(response: Response, maxBytes: number): Promise<Uint8Array> {
   const contentLength = response.headers?.get('content-length') ?? null
   if (contentLength !== null) {
     const declaredBytes = Number(contentLength)
@@ -28,12 +25,9 @@ export async function readBoundedJsonResponse<T>(
     }
   }
 
-  if (!response.body) {
-    return { data: await response.json() as T, bytes: Number(contentLength) || 0 }
-  }
+  if (!response.body) return new Uint8Array()
 
   const reader = response.body.getReader()
-  const decoder = new TextDecoder('utf-8', { fatal: true })
   const chunks: Uint8Array[] = []
   let totalBytes = 0
   try {
@@ -61,8 +55,20 @@ export async function readBoundedJsonResponse<T>(
     body.set(chunk, offset)
     offset += chunk.byteLength
   }
-  const text = decoder.decode(body)
-  return { data: JSON.parse(text) as T, bytes: totalBytes }
+  return body
+}
+
+/** Read and parse an upstream JSON response without buffering past maxBytes. */
+export async function readBoundedJsonResponse<T>(
+  response: Response,
+  maxBytes: number,
+): Promise<BoundedJsonResponse<T>> {
+  const body = await readBoundedBody(response, maxBytes)
+  if (!response.body) {
+    return { data: await response.json() as T, bytes: Number(response.headers?.get('content-length')) || 0 }
+  }
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(body)
+  return { data: JSON.parse(text) as T, bytes: body.byteLength }
 }
 
 type BoundedJsonResult =

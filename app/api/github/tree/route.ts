@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server"
 import { z } from "zod"
 import { withGitHubCachePolicy } from "@/lib/api/github-cache"
 import { fetchRepoTree } from "@/lib/github/fetcher"
+import { fetchGitTree } from "@/lib/github/git-tree"
 import { apiError } from "@/lib/api/error"
 import { gitHubErrorResponse } from "@/lib/api/github-error-response"
 import { GITHUB_NAME_RE } from "@/lib/github/validation"
@@ -46,6 +47,7 @@ export const GET = withGitHubCachePolicy(async function GET(request: NextRequest
     const tree = await fetchRepoTree(owner, name, sha, {
       token,
       signal: request.signal,
+      fetchGitTree,
     })
 
     const unusedRequests = TREE_ROUTE_RATE_COST - Math.max(1, tree.requestCount)

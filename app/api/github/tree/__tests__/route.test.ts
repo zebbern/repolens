@@ -17,6 +17,7 @@ vi.mock('@/lib/api/error', () => ({
 
 import { _resetStore } from '@/lib/api/rate-limit'
 import { MAX_COMPARISON_REPOS } from '@/types/comparison'
+import { fetchGitTree } from '@/lib/github/git-tree'
 import { GET, TREE_ROUTE_RATE_COST } from '../route'
 
 describe('GET /api/github/tree', () => {
@@ -32,6 +33,11 @@ describe('GET /api/github/tree', () => {
   it('lets Compare load all of its repositories at the same time', async () => {
     const loads = Array.from({ length: MAX_COMPARISON_REPOS }, loadTree)
     expect(await statuses(loads)).toEqual(loads.map(() => 200))
+  })
+
+  it('can list a very large tree through Git', async () => {
+    await loadTree()
+    expect(mockFetchRepoTree).toHaveBeenCalledWith('acme', 'repo', 'HEAD', expect.objectContaining({ fetchGitTree }))
   })
 
   it('charges only the upstream requests a tree needed', async () => {

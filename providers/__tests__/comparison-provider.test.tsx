@@ -3,6 +3,7 @@ import { render, renderHook, screen, act } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { useComparison, ComparisonProvider } from '../comparison-provider'
 import { MAX_COMPARISON_REPOS } from '@/types/comparison'
+import { flattenFiles } from '@/lib/code/code-index'
 import type { GitHubRepo, ResolvedRepoTree } from '@/types/repository'
 import {
   PRIVATE_REPOSITORY_ACCESS_REVOKED_EVENT,
@@ -86,6 +87,24 @@ describe('ComparisonProvider', () => {
 
     expect(result.current.getRepoList).not.toBe(before)
     expect(result.current.getRepoList().map(repo => repo.id)).toEqual(['test/repo'])
+  })
+
+  it('counts files of unknown size as average ones when it estimates the lines', async () => {
+    const file = (name: string, size?: number) => ({ name, path: name, type: 'file' as const, size })
+    const { fetchTreeViaProxy } = await import('@/lib/github/client')
+    vi.mocked(fetchTreeViaProxy).mockResolvedValueOnce({
+      status: 'complete', sha: 'main', truncated: false, requestCount: 1,
+      tree: [{ path: 'a.ts', mode: '100644', type: 'blob', sha: 'a' }],
+    })
+    vi.mocked(flattenFiles).mockReturnValueOnce([file('a.ts', 100), file('b.ts', 300), file('c.ts'), file('d.ts')])
+    const { result } = renderHook(() => useComparison(), {
+      wrapper: ({ children }: { children: ReactNode }) => <ComparisonProvider>{children}</ComparisonProvider>,
+    })
+
+    await act(async () => { await result.current.addRepo('https://github.com/test/repo') })
+
+    // 4 and 12 lines at 25 bytes each, so 8 for each of the others.
+    expect(result.current.getRepoList()[0].metrics).toMatchObject({ totalFiles: 4, totalLines: 32 })
   })
 
   it('provides initial state with empty repos and not at capacity', () => {

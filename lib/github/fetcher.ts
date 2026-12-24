@@ -5,6 +5,7 @@ import type { BlameData, CommitDetail, CommitFile } from '@/types/git-history'
 import type { PRMetadata, PRFile, PRFileStatus } from '@/types/pr-review'
 import { buildRepoApiUrl, buildTreeApiUrl, buildRawContentUrl } from './parser'
 import { githubGraphQL } from './graphql'
+import type { fetchGitTree } from './git-tree'
 import { resolveRepoTree, TREE_RESOLUTION_MAX_RESPONSE_BYTES } from './tree-resolver'
 import { fetchGitHub } from './request-signal'
 import { collectGitHubPages, GITHUB_LIST_PAGE_SIZE, type PaginatedList } from './pagination'
@@ -130,6 +131,11 @@ export async function fetchRepoMetadata(
   }
 }
 
+interface FetchRepoTreeOptions extends FetchOptions {
+  /** Passed in by the server, because this module is also part of the browser bundle. */
+  fetchGitTree?: typeof fetchGitTree
+}
+
 /**
  * Fetch repository file tree
  */
@@ -137,7 +143,7 @@ export async function fetchRepoTree(
   owner: string,
   repo: string,
   sha: string = 'HEAD',
-  options: FetchOptions = {}
+  options: FetchRepoTreeOptions = {}
 ): Promise<ResolvedRepoTree> {
   const headers: HeadersInit = {
     'Accept': 'application/vnd.github.v3+json',
@@ -151,7 +157,17 @@ export async function fetchRepoTree(
     const response = await requestGitHub(buildTreeApiUrl(owner, repo, treeSha, recursive), { headers, signal }, { resource: 'tree' })
     const bounded = await readBoundedJsonResponse<RepoTree>(response, TREE_RESOLUTION_MAX_RESPONSE_BYTES)
     return { tree: bounded.data, bytes: bounded.bytes }
-  }, { signal: options.signal })
+  }, {
+    signal: options.signal,
+    fetchWholeTree: options.fetchGitTree && (async ({ sha: commitSha, signal }) => {
+      try {
+        return await options.fetchGitTree!(owner, repo, commitSha, { token: options.token, signal })
+      } catch (error) {
+        if (!signal.aborted) console.warn('[tree] Git listing failed, reading folder by folder:', error)
+        throw error
+      }
+    }),
+  })
 }
 
 /**

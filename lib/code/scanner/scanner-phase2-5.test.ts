@@ -15,7 +15,8 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/lib/parsers/tree-sitter', () => import('@/lib/code/scanner/__tests__/tree-sitter-mock'))
 
 import { scan } from '@/lib/code/scanner/__tests__/scan-test-helpers'
-import { createEmptyIndex, indexFile } from '@/lib/code/code-index'
+import { buildSearchRegex, createEmptyIndex, indexFile } from '@/lib/code/code-index'
+import { getAllRules } from '@/lib/code/scanner'
 import type { CodeIssue } from '@/lib/code/scanner/types'
 
 // ============================================================================
@@ -294,6 +295,28 @@ describe('Phase 2: Composite Rules', () => {
       const result = await scanCode('src/api.ts', code, 'typescript')
       const hits = issuesForRule(result.issues, 'sensitive-data-in-url')
       expect(hits.length).toBeGreaterThanOrEqual(1)
+    })
+
+    it.each([
+      ['a later parameter at the first question mark', 'get("/a?user=1&token=2")', 7],
+      ['a parameter right after a later question mark at that question mark', 'ok ? get("/a?key=1") : 0', 12],
+      ['a later parameter at the first of several question marks', 'ok ? get("/a?b=1&auth=2") : 0', 3],
+    ])('reports %s', async (_name, code, column) => {
+      const result = await scanCode('src/api.ts', code, 'typescript')
+      expect(issuesForRule(result.issues, 'sensitive-data-in-url').map(hit => hit.column)).toEqual([column])
+    })
+
+    it('scans a long minified line without searching it again from every question mark', () => {
+      const rule = getAllRules().find(candidate => candidate.id === 'sensitive-data-in-url')!
+      const pattern = buildSearchRegex(rule.pattern!, { ...rule.patternOptions, trusted: true })!
+      const line = 'a?b&c:d;'.repeat(40_000)
+
+      const start = performance.now()
+      expect(pattern.exec(line)).toBeNull()
+
+      // Takes milliseconds. A search from every question mark takes several seconds.
+      expect(performance.now() - start).toBeLessThan(2_000)
+      expect(pattern.exec(`${line}&token=1`)?.index).toBe(1)
     })
   })
 

@@ -14,5 +14,5 @@ Status: resolved
 4. The security grade of a scan does not change. Nor does the quality grade if the graded files have 1,000
    lines or more.
 5. More quality findings in the same number of lines never give a higher health score.
-6. Graded files with fewer than 1,000 lines count as 1,000 lines for the quality grade. One minor note then
-   costs at most 2 points.
+6. Graded files with fewer than 1,000 lines count as 1,000 lines for the quality grade. A single minor note
+   then costs at most 2 points.

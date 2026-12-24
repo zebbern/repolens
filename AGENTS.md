@@ -88,6 +88,7 @@ repolens/                       # Next.js application root
 │       │   ├── git-history-panel.tsx # Main container with view switching
 │       │   ├── blame-view.tsx      # Line-by-line blame with age heatmap
 │       │   ├── commit-timeline.tsx # Commit list grouped by date
+│       │   ├── load-more-commits.tsx # "Load more" footer of the commit lists
 │       │   ├── file-history-list.tsx # File-specific commit history
 │       │   ├── commit-detail-view.tsx # Commit detail with unified diffs
 │       │   ├── git-history-helpers.tsx # AuthorAvatar, CommitRow, DiffStats

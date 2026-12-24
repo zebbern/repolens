@@ -352,29 +352,93 @@ describe('useGitHistory', () => {
     expect(mockFetchCommits).not.toHaveBeenCalled()
   })
 
-  it('loadMoreCommits appends commits when hasMore is true', async () => {
-    // Return exactly 30 commits so hasMore = true
-    const initialCommits = Array.from({ length: 30 }, (_, i) => makeCommit(`c${i}`))
-    mockFetchCommits.mockResolvedValue(initialCommits)
+  /** Answers like GitHub: page `page` of the history of `sha`. */
+  function serveHistory(histories: Record<string, string[]>) {
+    return (_owner: string, _name: string, opts: { sha?: string; perPage: number; page?: number }) => {
+      const start = ((opts.page ?? 1) - 1) * opts.perPage
+      return Promise.resolve((histories[opts.sha ?? 'HEAD'] ?? []).slice(start, start + opts.perPage).map(makeCommit))
+    }
+  }
 
+  const shas = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `c${from + i}`)
+
+  it('loadMoreCommits lists commits that the last listed commit does not descend from', async () => {
+    // c31 is on a parallel branch, so it is in the history of c1 but not of c30.
+    const history = shas(1, 65)
+    mockFetchCommits.mockImplementation(serveHistory({
+      HEAD: history,
+      c1: history,
+      c30: history.slice(29).filter(sha => sha !== 'c31'),
+    }))
     const { result } = renderHook(() => useGitHistory())
 
-    await act(async () => {
-      await result.current.fetchCommits('owner', 'repo')
-    })
+    await act(() => result.current.fetchCommits('owner', 'repo'))
+    await act(() => result.current.loadMoreCommits('owner', 'repo'))
+    expect(result.current.commits.map(commit => commit.sha)).toEqual(shas(1, 60))
     expect(result.current.hasMore).toBe(true)
-    expect(result.current.commits).toHaveLength(30)
 
-    // Next page returns some more
-    const moreCommits = [makeCommit('c29'), makeCommit('extra1'), makeCommit('extra2')]
-    mockFetchCommits.mockResolvedValue(moreCommits)
+    await act(() => result.current.loadMoreCommits('owner', 'repo'))
+    expect(result.current.commits.map(commit => commit.sha)).toEqual(shas(1, 65))
+    expect(result.current.hasMore).toBe(false)
+  })
 
-    await act(async () => {
-      await result.current.loadMoreCommits('owner', 'repo')
-    })
+  it('loadMoreCommits is not shifted by a commit pushed since the first page', async () => {
+    const history = shas(1, 40)
+    mockFetchCommits.mockImplementation(serveHistory({ main: history, c1: history }))
+    const { result } = renderHook(() => useGitHistory())
+    await act(() => result.current.fetchCommits('owner', 'repo', { ref: 'main' }))
 
-    // Should append (skipping first commit since it's the sha anchor)
-    expect(result.current.commits.length).toBeGreaterThan(30)
+    mockFetchCommits.mockImplementation(serveHistory({ main: ['pushed', ...history], c1: history }))
+    await act(() => result.current.loadMoreCommits('owner', 'repo'))
+
+    expect(result.current.commits.map(commit => commit.sha)).toEqual(history)
+  })
+
+  it('loadMoreCommits continues after hydrated commits', async () => {
+    const history = shas(1, 70)
+    mockFetchCommits.mockImplementation(serveHistory({ c1: history }))
+    const { result } = renderHook(() => useGitHistory())
+
+    act(() => result.current.hydrateCommits({ commits: shas(1, 60).map(makeCommit), hasMore: true }))
+    await act(() => result.current.loadMoreCommits('owner', 'repo'))
+
+    expect(result.current.commits.map(commit => commit.sha)).toEqual(history)
+  })
+
+  // ---- loadMoreFileHistory --------------------------------------------------
+
+  it('loadMoreFileHistory lists all commits of the file, each once', async () => {
+    const history = shas(1, 45)
+    const serve = (list: string[]) => (_o: string, _n: string, _path: string, opts: { perPage: number; page?: number }) =>
+      serveHistory({ HEAD: list })(_o, _n, { perPage: opts.perPage, page: opts.page })
+    mockFetchFileCommits.mockImplementation(serve(history))
+    const { result } = renderHook(() => useGitHistory())
+
+    await act(() => result.current.fetchFileHistory('owner', 'repo', 'src/a.ts', 'main'))
+    expect(result.current.fileCommits).toHaveLength(30)
+    expect(result.current.hasMoreFileCommits).toBe(true)
+
+    // A push moves c30 to the second page.
+    mockFetchFileCommits.mockImplementation(serve(['pushed', ...history]))
+    await act(() => result.current.loadMoreFileHistory('owner', 'repo'))
+
+    expect(result.current.fileCommits.map(commit => commit.sha)).toEqual(history)
+    expect(result.current.hasMoreFileCommits).toBe(false)
+    expect(mockFetchFileCommits).toHaveBeenLastCalledWith(
+      'owner', 'repo', 'src/a.ts', expect.objectContaining({ sha: 'main', page: 2 }),
+    )
+  })
+
+  it('fetchFileHistory drops the commits of the previous file when loading fails', async () => {
+    mockFetchFileCommits.mockResolvedValueOnce([makeCommit('a')])
+    const { result } = renderHook(() => useGitHistory())
+    await act(() => result.current.fetchFileHistory('owner', 'repo', 'src/a.ts'))
+
+    mockFetchFileCommits.mockRejectedValueOnce(new Error('boom'))
+    await act(() => result.current.fetchFileHistory('owner', 'repo', 'src/b.ts'))
+
+    expect(result.current.fileCommits).toEqual([])
+    expect(result.current.error).toBe('boom')
   })
 
   // ---- clearError ---------------------------------------------------------

@@ -43,7 +43,11 @@ vi.mock('@/components/ui/tooltip', () => ({
 }))
 
 import { useApp, useRepository, useRepositoryData, useRepositoryActions } from '@/providers'
-import { fetchCommitsViaProxy } from '@/lib/github/client'
+import {
+  fetchCommitDetailViaProxy,
+  fetchCommitsViaProxy,
+  fetchFileCommitsViaProxy,
+} from '@/lib/github/client'
 import { GitHistoryPanel } from '../git-history-panel'
 
 function makeCommit(sha: string, message: string) {
@@ -255,5 +259,80 @@ describe('GitHistoryPanel', () => {
       await firstRequest
     })
     expect(screen.queryByText('First repository commit')).not.toBeInTheDocument()
+  })
+
+  const page = (path: string, from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => makeCommit(`${path}-${from + i}`, `${path} commit ${from + i}`))
+
+  function openRepository() {
+    const data = {
+      repo: { owner: 'test', name: 'repo', defaultBranch: 'main' },
+      repositorySession: { id: 1, signal: new AbortController().signal },
+    }
+    vi.mocked(useRepositoryData).mockReturnValue(data as ReturnType<typeof useRepositoryData>)
+  }
+
+  function selectFile(path: string) {
+    vi.mocked(useApp).mockReturnValue({
+      selectedFilePath: path,
+      setSelectedFilePath: vi.fn(),
+    } as unknown as ReturnType<typeof useApp>)
+  }
+
+  it('loads the rest of a file history and keeps it after viewing a commit', async () => {
+    openRepository()
+    selectFile('a.ts')
+    vi.mocked(fetchCommitsViaProxy).mockResolvedValue([makeCommit('tip', 'Newest commit')])
+    vi.mocked(fetchFileCommitsViaProxy).mockImplementation(async (_owner, _name, path, opts) =>
+      opts?.page === 2 ? page(path, 31, 5) : page(path, 1, 30))
+    vi.mocked(fetchCommitDetailViaProxy).mockResolvedValue({
+      ...makeCommit('a.ts-35', 'a.ts commit 35'),
+      stats: { additions: 0, deletions: 0, total: 0 },
+      files: [],
+    } as unknown as Awaited<ReturnType<typeof fetchCommitDetailViaProxy>>)
+    render(<GitHistoryPanel />)
+    await screen.findByText('Newest commit')
+
+    fireEvent.click(screen.getByRole('button', { name: /file history/i }))
+    expect(await screen.findByText('30+ commits')).toBeInTheDocument()
+    // The commit the timeline starts at, so that both lists show the same state of the repository.
+    expect(fetchFileCommitsViaProxy).toHaveBeenLastCalledWith(
+      'test', 'repo', 'a.ts', expect.objectContaining({ sha: 'tip' }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    fireEvent.click(await screen.findByText('a.ts commit 35'))
+    fireEvent.click(await screen.findByRole('button', { name: /back/i }))
+
+    expect(await screen.findByText('35 commits')).toBeInTheDocument()
+  })
+
+  it('shows the history of the newly selected file', async () => {
+    openRepository()
+    selectFile('a.ts')
+    vi.mocked(fetchFileCommitsViaProxy).mockImplementation(async (_owner, _name, path) => page(path, 1, 1))
+    const { rerender } = render(<GitHistoryPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /file history/i }))
+    await screen.findByText('a.ts commit 1')
+
+    selectFile('b.ts')
+    rerender(<GitHistoryPanel />)
+
+    expect(await screen.findByText('b.ts commit 1')).toBeInTheDocument()
+    expect(screen.queryByText('a.ts commit 1')).not.toBeInTheDocument()
+  })
+
+  it('says how many commits the insights cover and loads more of them', async () => {
+    openRepository()
+    vi.mocked(fetchCommitsViaProxy).mockImplementation(async (_owner, _name, opts) =>
+      opts?.page === 2 ? page('repo', 31, 5) : page('repo', 1, 30))
+    render(<GitHistoryPanel />)
+    await screen.findByText('repo commit 1')
+
+    fireEvent.click(screen.getByRole('button', { name: /insights/i }))
+    expect(screen.getByText('Based on the 30 most recent commits')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+
+    await waitFor(() => expect(screen.queryByText(/most recent commits/)).not.toBeInTheDocument())
   })
 })

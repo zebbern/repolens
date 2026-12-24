@@ -5,6 +5,7 @@ import { FileText, GitCommit } from "lucide-react"
 import type { GitHubCommit } from "@/types/repository"
 import { groupCommitsByDate } from "@/lib/git-history"
 import { CommitRow } from "./git-history-helpers"
+import { LoadMoreCommits } from "./load-more-commits"
 import { Loader2 } from "lucide-react"
 
 // ---------------------------------------------------------------------------
@@ -15,6 +16,8 @@ interface FileHistoryListProps {
   commits: GitHubCommit[]
   filePath: string
   onCommitClick: (sha: string) => void
+  onLoadMore: () => void
+  hasMore: boolean
   isLoading: boolean
 }
 
@@ -26,11 +29,13 @@ export function FileHistoryList({
   commits,
   filePath,
   onCommitClick,
+  onLoadMore,
+  hasMore,
   isLoading,
 }: FileHistoryListProps) {
   const groups = useMemo(() => groupCommitsByDate(commits), [commits])
 
-  if (isLoading) {
+  if (isLoading && commits.length === 0) {
     return (
       <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" />
@@ -55,7 +60,7 @@ export function FileHistoryList({
         <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
         <span className="text-sm font-medium truncate">{filePath}</span>
         <span className="text-xs text-muted-foreground shrink-0">
-          {commits.length} commit{commits.length !== 1 ? 's' : ''}
+          {commits.length}{hasMore ? '+' : ''} commit{commits.length !== 1 ? 's' : ''}
         </span>
       </div>
 
@@ -73,6 +78,8 @@ export function FileHistoryList({
           </div>
         </div>
       ))}
+
+      <LoadMoreCommits hasMore={hasMore} isLoading={isLoading} onLoadMore={onLoadMore} />
     </div>
   )
 }

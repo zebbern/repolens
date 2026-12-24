@@ -53,6 +53,8 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
     commits,
     commitsSession,
     fileCommits,
+    fileHistoryPath,
+    hasMoreFileCommits,
     selectedCommit,
     isLoading,
     error,
@@ -64,6 +66,7 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
     fetchFileHistory,
     fetchCommitDetail,
     loadMoreCommits,
+    loadMoreFileHistory,
     setViewMode,
     clearError,
     reset,
@@ -152,8 +155,11 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
         })
     }
 
-    if (viewMode === 'file-history') {
-      fetchFileHistory(owner, name, activeFile, linkedRef)
+    // After a visit to a commit, the pages that were loaded are still there.
+    if (viewMode === 'file-history' && fileHistoryPath !== activeFile) {
+      // Start at the commit the timeline starts at: a commit has the same pages after a push.
+      const timelineStart = commitsSession === repositorySession ? commits[0]?.sha : undefined
+      fetchFileHistory(owner, name, activeFile, timelineStart ?? linkedRef)
     }
     return () => { cancelled = true }
   }, [activeFile, viewMode, owner, name, linkedRef, loadedRef, repositorySession]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -181,6 +187,12 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
       loadMoreCommits(owner, name)
     }
   }, [owner, name, loadMoreCommits])
+
+  const handleLoadMoreFileHistory = useCallback(() => {
+    if (owner && name) {
+      loadMoreFileHistory(owner, name)
+    }
+  }, [owner, name, loadMoreFileHistory])
 
   // Back from commit detail
   const handleBackFromDetail = useCallback(() => {
@@ -328,11 +340,18 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
               commits={fileCommits}
               filePath={activeFile}
               onCommitClick={handleCommitClick}
+              onLoadMore={handleLoadMoreFileHistory}
+              hasMore={hasMoreFileCommits}
               isLoading={isLoading}
             />
           )
         ) : viewMode === 'insights' ? (
-          <InsightsView commits={commits} />
+          <InsightsView
+            commits={commits}
+            hasMore={hasMore}
+            isLoading={isLoading}
+            onLoadMore={handleLoadMore}
+          />
         ) : (
           /* timeline */
           <CommitTimeline

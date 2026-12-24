@@ -11,6 +11,9 @@ const DOCUMENT_FILE = /\.(?:mdx?|rst)$/i
 /** Folders that count at the top of a repository or package. Deeper in, they often hold product code. */
 const SUPPORT_FOLDER = /^(?:tests?|test-d|spec|e2e|cypress|docs?|documentation|examples?)$/i
 
+/** Where Maven and Gradle keep tests. Any other `src/test/` can be a feature of the product. */
+const JVM_TEST_FOLDER = /(?:^|\/)src\/test\/(?:java|kotlin|scala|groovy|resources)$/
+
 const PACKAGE_MANIFEST = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.py|cargo\.toml|go\.mod|composer\.json|pom\.xml|build\.gradle(?:\.kts)?)$/i
 
 const DJANGO_PROJECT = /(?:^|\/)manage\.py$/
@@ -42,8 +45,7 @@ export function gradedFileFilter(
   const isSupportFolder = (folder: string) => {
     const parent = parentFolder(folder)
     const name = folder.slice(parent ? parent.length + 1 : 0)
-    // `src/test` is where Maven and Gradle keep tests.
-    if (/^tests?$/i.test(name) && /(?:^|\/)src$/.test(parent)) return packageFolders.has(parentFolder(parent))
+    if (JVM_TEST_FOLDER.test(folder)) return true
     // Every folder beside `manage.py` can be a Django app, whatever its name.
     return SUPPORT_FOLDER.test(name) && packageFolders.has(parent) && !djangoFolders.has(parent)
   }

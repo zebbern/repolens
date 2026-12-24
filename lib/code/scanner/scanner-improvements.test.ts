@@ -229,7 +229,7 @@ describe('health score normalization', () => {
       return scan(index, null)
     }
 
-    it.each(['test/run.ts', 'tests/run.ts', 'src/tests/run.ts', 'docs/run.ts', 'examples/run.ts'])(
+    it.each(['test/run.ts', 'tests/run.ts', 'docs/run.ts', 'examples/run.ts'])(
       'lists a finding in %s without grading it',
       async (path) => {
         const result = await scanFiles({ 'src/app.ts': 'export const x = 1', [path]: danger })

@@ -8,7 +8,7 @@ function isGraded(path: string, otherPaths: string[] = []): boolean {
 
 describe('gradedFileFilter', () => {
   it.each([
-    'test/hooks.ts', 'tests/test_basic.py', 'src/test/java/com/acme/AppTest.java', 'src/tests/run.ts',
+    'test/hooks.ts', 'tests/test_basic.py', 'src/test/java/com/acme/AppTest.java',
     'app/tests/test_views.py', 'src/run.test.ts', 'src/deep/__tests__/run.ts', '__mocks__/api.ts', 'test/app/page.tsx',
     'pkg/run_test.go', 'conftest.py', 'test-d/api.ts', 'e2e/login.ts', 'spec/models/user_spec.rb', 'docs/guide.ts',
     'examples/app.js', 'README.md', 'src/notes.md',
@@ -21,7 +21,7 @@ describe('gradedFileFilter', () => {
     'demo/src/main/java/com/example/demo/App.java', 'samples/handler.go', 'playground/server.ts',
     'app/api/docs/generate/route.ts', 'app/api/test/route.ts', 'app/test/actions.ts', 'pages/test/index.tsx',
     'routes/test/run.js', 'app/controllers/test/run_controller.rb', 'apps/docs/src/server.ts', 'src/spec/parser.ts',
-    'lib/docs/prompt.ts', 'src/latest/index.ts', 'contest/app.ts', 'src/test.ts', 'package.json',
+    'src/tests/tests.service.ts', 'src/test/run.ts', 'lib/docs/prompt.ts', 'src/latest/index.ts', 'contest/app.ts', 'src/test.ts', 'package.json',
     '.github/workflows/ci.yml',
   ])('covers %s', (path) => {
     expect(isGraded(path)).toBe(true)

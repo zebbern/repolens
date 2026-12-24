@@ -14,10 +14,10 @@ vulnerability in ky. All six critical ones were in its tests.
    literal. The two line-based and file-based rules cannot follow variables, so they still can.
 3. The health, security and quality grades cover product code only. They leave out files that are named
    like tests, Markdown and reStructuredText, and test, docs and example folders at the top of the repository or
-   of a package. A file with an unclear role is graded.
+   of a package, and the `src/test/<language>/` folders of Maven and Gradle. A file with an unclear role is graded.
 4. Product code in folders with such names deeper in the source, such as `app/api/docs/`,
    `app/test/` or `com/example/demo/`, is still graded. So is a Django app, whatever its folder is called.
 5. The change to the grades does not shorten the list. If a rule reaches its limit of 15 listed findings,
    product code comes first. The summary and the exports say
    how many findings the grades leave out.
-6. A scan without product code is graded on all of its files.
+6. A scan without product code, also one that could not load any, is graded on all of its files.

@@ -1023,7 +1023,6 @@ function finalizeScan(
   codeIndex: CodeIndex,
   analysis: FullAnalysis | null,
   filesToScan: Map<string, FileEntry>,
-  isGraded: (path: string) => boolean,
   isPartialScan: boolean,
   metadataOnly: boolean,
   accumulator: ScanAccumulator,
@@ -1062,6 +1061,8 @@ function finalizeScan(
   }
   const projectRiskScore = scoreProject(issues)
   const riskDistribution = getRiskDistribution(issues)
+  // `filesToScan` no longer has the files whose content could not be loaded.
+  const isGraded = gradedFileFilter(codeIndex.files.keys(), filesToScan.keys())
   let sloc = 0
   let gradedSloc = 0
   for (const [path, file] of filesToScan) {
@@ -1199,9 +1200,9 @@ async function scanIssuesAsyncImpl(
   }
 
   // Scan graded files first: other files must not use up the limit of listed issues per rule.
-  const isGraded = gradedFileFilter(codeIndex.files.keys(), filesToScan.keys())
+  const isListedFirst = gradedFileFilter(codeIndex.files.keys(), filesToScan.keys())
   for (const [path, file] of Array.from(filesToScan)) {
-    if (isGraded(path)) continue
+    if (isListedFirst(path)) continue
     filesToScan.delete(path)
     filesToScan.set(path, file)
   }
@@ -1403,7 +1404,6 @@ async function scanIssuesAsyncImpl(
     codeIndex,
     analysis,
     filesToScan,
-    isGraded,
     finalIsPartialScan,
     metadataOnly,
     accumulator,

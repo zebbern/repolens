@@ -1023,6 +1023,7 @@ function finalizeScan(
   codeIndex: CodeIndex,
   analysis: FullAnalysis | null,
   filesToScan: Map<string, FileEntry>,
+  isGraded: (path: string) => boolean,
   isPartialScan: boolean,
   metadataOnly: boolean,
   accumulator: ScanAccumulator,
@@ -1061,7 +1062,6 @@ function finalizeScan(
   }
   const projectRiskScore = scoreProject(issues)
   const riskDistribution = getRiskDistribution(issues)
-  const isGraded = gradedFileFilter(codeIndex.files.keys(), filesToScan.keys())
   let sloc = 0
   let gradedSloc = 0
   for (const [path, file] of filesToScan) {
@@ -1196,6 +1196,14 @@ async function scanIssuesAsyncImpl(
       if (SCANNER_EXCLUDE_PATTERNS.test(path)) continue
       filesToScan.set(path, file)
     }
+  }
+
+  // Scan graded files first: other files must not use up the limit of listed issues per rule.
+  const isGraded = gradedFileFilter(codeIndex.files.keys(), filesToScan.keys())
+  for (const [path, file] of Array.from(filesToScan)) {
+    if (isGraded(path)) continue
+    filesToScan.delete(path)
+    filesToScan.set(path, file)
   }
 
   // Pre-compute extension-based data structures
@@ -1395,6 +1403,7 @@ async function scanIssuesAsyncImpl(
     codeIndex,
     analysis,
     filesToScan,
+    isGraded,
     finalIsPartialScan,
     metadataOnly,
     accumulator,

@@ -229,7 +229,7 @@ describe('health score normalization', () => {
       return scan(index, null)
     }
 
-    it.each(['test/run.ts', 'tests/run.ts', 'packages/a/tests/run.ts', 'docs/run.ts', 'examples/run.ts'])(
+    it.each(['test/run.ts', 'tests/run.ts', 'src/tests/run.ts', 'docs/run.ts', 'examples/run.ts'])(
       'lists a finding in %s without grading it',
       async (path) => {
         const result = await scanFiles({ 'src/app.ts': 'export const x = 1', [path]: danger })
@@ -246,6 +246,17 @@ describe('health score normalization', () => {
       const result = await scanFiles({ 'src/app.ts': 'export const x = 1', 'test/run.ts': 'console.log("debug")' })
       expect(result.issues.map(issue => issue.ruleId)).toContain('console-log')
       expect(result.ungradedIssueCount).toBe(result.issues.length)
+    })
+
+    it.each(['examples/a.js', 'test/a.js'])('lists product findings first when %s has many', async (path) => {
+      const logs = Array.from({ length: 20 }, (_, i) => `console.log("debug ${i}")`).join('\n')
+      const alone = await scanFiles({ 'src/app.js': logs })
+      const result = await scanFiles({ [path]: logs, 'src/app.js': logs })
+      const listed = result.issues.filter(issue => issue.ruleId === 'console-log')
+      expect(listed).toHaveLength(15)
+      expect(listed.every(issue => issue.file === 'src/app.js')).toBe(true)
+      expect(result.qualityGrade).toBe(alone.qualityGrade)
+      expect(result.healthScore).toBe(alone.healthScore)
     })
 
     it('lists a password in a README without grading it', async () => {

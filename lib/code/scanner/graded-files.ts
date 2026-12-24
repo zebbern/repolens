@@ -3,17 +3,17 @@
 import { LANG_EXTENSIONS, SKIP_VENDORED } from './constants'
 import type { ScanResults } from './types'
 
-const TEST_FILE = /\.(?:test|spec)\.|(?:^|\/)(?:tests?|__tests__|__mocks__)\/|(?:^|\/)(?:test_[^/]*|conftest)\.py$|_test\.(?:go|rs|py)$/i
+// A file that is graded by mistake lowers a grade. A file that is left out by mistake hides a vulnerability.
+// So a file is only left out if its name or the position of its folder makes its role clear.
+const TEST_FILE = /\.(?:test|spec)\.|(?:^|\/)(?:__tests__|__mocks__)\/|(?:^|\/)(?:test_[^/]*|conftest)\.py$|_test\.(?:go|rs|py)$/i
 const DOCUMENT_FILE = /\.(?:mdx?|rst)$/i
 
-/** Folders that hold product code when they are deeper in the source, such as `app/api/docs/` or `com/example/demo/`. */
-const SUPPORT_FOLDER = /^(?:docs?|documentation|examples?|samples?|demos?|playground|fixtures?|spec|e2e|test-d|cypress)$/i
-
-/** A web route is product code even in a folder called `test`, such as `app/api/test/route.ts`. */
-const WEB_ROUTE = /^(?:.*\/)?(?:app\/(?:.*\/)?(?:route|page|layout)\.[jt]sx?$|pages\/api\/)/i
-const TOP_LEVEL_TEST_FOLDER = /^(?:tests?|__tests__|__mocks__)\//i
+/** Folders that count at the top of a repository or package. Deeper in, they often hold product code. */
+const SUPPORT_FOLDER = /^(?:tests?|test-d|spec|e2e|cypress|docs?|documentation|examples?)$/i
 
 const PACKAGE_MANIFEST = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.py|cargo\.toml|go\.mod|composer\.json|pom\.xml|build\.gradle(?:\.kts)?)$/i
+
+const DJANGO_PROJECT = /(?:^|\/)manage\.py$/
 
 const CODE_EXTENSIONS = [...Object.values(LANG_EXTENSIONS).flat(), '.vue', '.svelte']
 const CONFIG_FILE = /(?:^|\/)(?:[^/]+\.config|\.[^/]+rc)\.[cm]?[jt]s$/i
@@ -33,21 +33,31 @@ export function gradedFileFilter(
   scannedPaths: Iterable<string>,
 ): (path: string) => boolean {
   const packageFolders = new Set([''])
+  const djangoFolders = new Set<string>()
   for (const path of repositoryPaths) {
     if (PACKAGE_MANIFEST.test(path)) packageFolders.add(parentFolder(path))
+    if (DJANGO_PROJECT.test(path)) djangoFolders.add(parentFolder(path))
   }
 
-  const isInSupportFolder = (path: string) => {
-    for (let folder = parentFolder(path); folder; folder = parentFolder(folder)) {
-      const parent = parentFolder(folder)
-      const name = parent ? folder.slice(parent.length + 1) : folder
-      if (SUPPORT_FOLDER.test(name) && packageFolders.has(parent)) return true
-    }
-    return false
+  const isSupportFolder = (folder: string) => {
+    const parent = parentFolder(folder)
+    const name = folder.slice(parent ? parent.length + 1 : 0)
+    // `src/test` is where Maven and Gradle keep tests.
+    if (/^tests?$/i.test(name) && /(?:^|\/)src$/.test(parent)) return packageFolders.has(parentFolder(parent))
+    // Every folder beside `manage.py` can be a Django app, whatever its name.
+    return SUPPORT_FOLDER.test(name) && packageFolders.has(parent) && !djangoFolders.has(parent)
   }
-  const isTest = (path: string) =>
-    TEST_FILE.test(path) && (TOP_LEVEL_TEST_FOLDER.test(path) || !WEB_ROUTE.test(path))
-  const isProductFile = (path: string) => !isTest(path) && !DOCUMENT_FILE.test(path) && !isInSupportFolder(path)
+  const knownFolders = new Map<string, boolean>([['', false]])
+  const isInSupportFolder = (folder: string): boolean => {
+    let known = knownFolders.get(folder)
+    if (known === undefined) {
+      known = isSupportFolder(folder) || isInSupportFolder(parentFolder(folder))
+      knownFolders.set(folder, known)
+    }
+    return known
+  }
+  const isProductFile = (path: string) =>
+    !TEST_FILE.test(path) && !DOCUMENT_FILE.test(path) && !isInSupportFolder(parentFolder(path))
 
   for (const path of scannedPaths) {
     const isCode = CODE_EXTENSIONS.some(extension => path.toLowerCase().endsWith(extension))

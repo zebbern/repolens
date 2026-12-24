@@ -64,7 +64,7 @@ interface UseGitHistoryReturn {
   fetchBlame: (owner: string, name: string, ref: string, path: string) => Promise<void>
   /** Fetch the newest repo-wide commits of `ref`, or of the default branch */
   fetchCommits: (owner: string, name: string, opts?: { ref?: string }) => Promise<void>
-  /** Fetch commits for a specific file, on `ref` or the default branch */
+  /** Fetch the newest commits of a file from `ref` (branch, tag or commit), or from the default branch */
   fetchFileHistory: (owner: string, name: string, path: string, ref?: string) => Promise<void>
   /** Fetch detailed commit information */
   fetchCommitDetail: (owner: string, name: string, sha: string) => Promise<void>
@@ -74,6 +74,8 @@ interface UseGitHistoryReturn {
   loadMoreFileHistory: (owner: string, name: string) => Promise<void>
   /** Switch view mode */
   setViewMode: (mode: GitHistoryView) => void
+  /** Cancel the request in progress and clear the error */
+  cancelRequest: () => void
   /** Clear error state */
   clearError: () => void
   /** Reset all state */
@@ -311,21 +313,25 @@ export function useGitHistory(
     setError(null)
   }, [])
 
-  const reset = useCallback(() => {
+  const cancelRequest = useCallback(() => {
     operationRef.current?.controller.abort()
     operationRef.current = null
     generationRef.current += 1
+    setIsLoading(false)
+    setError(null)
+  }, [])
+
+  const reset = useCallback(() => {
+    cancelRequest()
     setViewMode('timeline')
     setBlameData(null)
     setCommits([])
     setCommitsSession(null)
     setFileHistory(null)
     setSelectedCommit(null)
-    setIsLoading(false)
-    setError(null)
     setHasMore(false)
     setCurrentPage(1)
-  }, [])
+  }, [cancelRequest])
 
   const hydrateCommits = useCallback((data: { commits: GitHubCommit[]; hasMore: boolean }) => {
     if (!isRepositorySessionCurrent(repositorySession)) return
@@ -359,6 +365,7 @@ export function useGitHistory(
     loadMoreCommits,
     loadMoreFileHistory,
     setViewMode,
+    cancelRequest,
     clearError,
     reset,
     hydrateCommits,

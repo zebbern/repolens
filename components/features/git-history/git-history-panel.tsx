@@ -68,6 +68,7 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
     loadMoreCommits,
     loadMoreFileHistory,
     setViewMode,
+    cancelRequest,
     clearError,
     reset,
     hydrateCommits,
@@ -155,11 +156,15 @@ export function GitHistoryPanel({ navigateToFile }: GitHistoryPanelProps) {
         })
     }
 
-    // After a visit to a commit, the pages that were loaded are still there.
-    if (viewMode === 'file-history' && fileHistoryPath !== activeFile) {
-      // Start at the commit the timeline starts at: a commit has the same pages after a push.
-      const timelineStart = commitsSession === repositorySession ? commits[0]?.sha : undefined
-      fetchFileHistory(owner, name, activeFile, timelineStart ?? linkedRef)
+    if (viewMode === 'file-history') {
+      if (fileHistoryPath === activeFile) {
+        // The loaded pages stay, but the request and the error of the previous view do not belong here.
+        cancelRequest()
+      } else {
+        // Start at the commit the timeline starts at: a commit has the same pages after a push.
+        const timelineStart = commitsSession === repositorySession ? commits[0]?.sha : undefined
+        fetchFileHistory(owner, name, activeFile, timelineStart ?? linkedRef)
+      }
     }
     return () => { cancelled = true }
   }, [activeFile, viewMode, owner, name, linkedRef, loadedRef, repositorySession]) // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,8 +1,8 @@
 "use client"
 
-import { GitCommit, Loader2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { GitCommit } from "lucide-react"
 import { CommitRow } from "./git-history-helpers"
+import { LoadMoreCommits } from "./load-more-commits"
 import type { CommitGroup } from "@/lib/git-history"
 
 // ---------------------------------------------------------------------------
@@ -55,21 +55,7 @@ export function CommitTimeline({
         </div>
       ))}
 
-      {/* Load more / loading */}
-      <div className="flex justify-center py-4">
-        {isLoading ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading commits…
-          </div>
-        ) : hasMore ? (
-          <Button variant="outline" size="sm" onClick={onLoadMore}>
-            Load more
-          </Button>
-        ) : commitGroups.length > 0 ? (
-          <p className="text-xs text-muted-foreground">All commits loaded</p>
-        ) : null}
-      </div>
+      <LoadMoreCommits hasMore={hasMore} isLoading={isLoading} onLoadMore={onLoadMore} />
     </div>
   )
 }

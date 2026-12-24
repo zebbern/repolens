@@ -35,6 +35,11 @@ vi.mock('@/lib/github/client', () => ({
   fetchFileViaProxy: vi.fn(),
 }))
 
+// Loading the real chart library takes seconds.
+vi.mock('@/lib/lazy-recharts', () => ({
+  loadRecharts: vi.fn(() => Promise.resolve(null)),
+}))
+
 vi.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   TooltipContent: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -43,7 +48,13 @@ vi.mock('@/components/ui/tooltip', () => ({
 }))
 
 import { useApp, useRepository, useRepositoryData, useRepositoryActions } from '@/providers'
-import { fetchCommitsViaProxy } from '@/lib/github/client'
+import {
+  fetchBlameViaProxy,
+  fetchCommitDetailViaProxy,
+  fetchCommitsViaProxy,
+  fetchFileCommitsViaProxy,
+  fetchFileViaProxy,
+} from '@/lib/github/client'
 import { GitHistoryPanel } from '../git-history-panel'
 
 function makeCommit(sha: string, message: string) {
@@ -255,5 +266,138 @@ describe('GitHistoryPanel', () => {
       await firstRequest
     })
     expect(screen.queryByText('First repository commit')).not.toBeInTheDocument()
+  })
+
+  const page = (path: string, from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => makeCommit(`${path}-${from + i}`, `${path} commit ${from + i}`))
+
+  function openRepository() {
+    const data = {
+      repo: { owner: 'test', name: 'repo', defaultBranch: 'main' },
+      repositorySession: { id: 1, signal: new AbortController().signal },
+    }
+    vi.mocked(useRepositoryData).mockReturnValue(data as ReturnType<typeof useRepositoryData>)
+  }
+
+  function selectFile(path: string) {
+    vi.mocked(useApp).mockReturnValue({
+      selectedFilePath: path,
+      setSelectedFilePath: vi.fn(),
+    } as unknown as ReturnType<typeof useApp>)
+  }
+
+  it('loads the rest of a file history and keeps it after viewing a commit', async () => {
+    openRepository()
+    selectFile('a.ts')
+    vi.mocked(fetchCommitsViaProxy).mockResolvedValue([makeCommit('tip', 'Newest commit')])
+    vi.mocked(fetchFileCommitsViaProxy).mockImplementation(async (_owner, _name, path, opts) =>
+      opts?.page === 2 ? page(path, 31, 5) : page(path, 1, 30))
+    vi.mocked(fetchCommitDetailViaProxy).mockResolvedValue({
+      ...makeCommit('a.ts-35', 'a.ts commit 35'),
+      stats: { additions: 0, deletions: 0, total: 0 },
+      files: [],
+    } as unknown as Awaited<ReturnType<typeof fetchCommitDetailViaProxy>>)
+    render(<GitHistoryPanel />)
+    await screen.findByText('Newest commit')
+
+    fireEvent.click(screen.getByRole('button', { name: /file history/i }))
+    expect(await screen.findByText('30+ commits')).toBeInTheDocument()
+    // The commit the timeline starts at, so that both lists show the same state of the repository.
+    expect(fetchFileCommitsViaProxy).toHaveBeenLastCalledWith(
+      'test', 'repo', 'a.ts', expect.objectContaining({ sha: 'tip' }),
+    )
+
+    // By text: a search by role computes the name of every commit row, which is slow.
+    fireEvent.click(screen.getByText('Load more'))
+    fireEvent.click(await screen.findByText('a.ts commit 35'))
+    fireEvent.click(await screen.findByText('Back'))
+
+    expect(await screen.findByText('35 commits')).toBeInTheDocument()
+  })
+
+  it('shows the history of the newly selected file', async () => {
+    openRepository()
+    selectFile('a.ts')
+    vi.mocked(fetchFileCommitsViaProxy).mockImplementation(async (_owner, _name, path) => page(path, 1, 1))
+    const { rerender } = render(<GitHistoryPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /file history/i }))
+    await screen.findByText('a.ts commit 1')
+
+    selectFile('b.ts')
+    rerender(<GitHistoryPanel />)
+
+    expect(await screen.findByText('b.ts commit 1')).toBeInTheDocument()
+    expect(screen.queryByText('a.ts commit 1')).not.toBeInTheDocument()
+  })
+
+  it('says how many commits the insights cover and loads more of them', async () => {
+    openRepository()
+    vi.mocked(fetchCommitsViaProxy).mockImplementation(async (_owner, _name, opts) =>
+      opts?.page === 2 ? page('repo', 31, 5) : page('repo', 1, 30))
+    render(<GitHistoryPanel />)
+    await screen.findByText('repo commit 1')
+
+    fireEvent.click(screen.getByRole('button', { name: /insights/i }))
+    expect(screen.getByText('Based on the 30 most recent commits')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+
+    await waitFor(() => expect(screen.queryByText(/most recent commits/)).not.toBeInTheDocument())
+  })
+
+  it('leaves the error of another view behind when returning to a loaded file history', async () => {
+    openRepository()
+    selectFile('a.ts')
+    vi.mocked(fetchFileCommitsViaProxy).mockResolvedValue(page('a.ts', 1, 1))
+    vi.mocked(fetchBlameViaProxy).mockRejectedValue(new Error('Blame failed'))
+    vi.mocked(fetchFileViaProxy).mockResolvedValue('')
+    render(<GitHistoryPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /file history/i }))
+    await screen.findByText('a.ts commit 1')
+    fireEvent.click(screen.getByRole('button', { name: /blame/i }))
+    await screen.findByText('Blame failed')
+
+    fireEvent.click(screen.getByRole('button', { name: /file history/i }))
+
+    expect(await screen.findByText('a.ts commit 1')).toBeInTheDocument()
+    expect(screen.queryByText('Blame failed')).not.toBeInTheDocument()
+  })
+
+  it('stays on a loaded file history when a commit opened before it arrives', async () => {
+    openRepository()
+    selectFile('a.ts')
+    vi.mocked(fetchCommitsViaProxy).mockResolvedValue([makeCommit('tip', 'Newest commit')])
+    vi.mocked(fetchFileCommitsViaProxy).mockResolvedValue(page('a.ts', 1, 1))
+    let resolveDetail!: (detail: Awaited<ReturnType<typeof fetchCommitDetailViaProxy>>) => void
+    vi.mocked(fetchCommitDetailViaProxy).mockReturnValue(new Promise(resolve => { resolveDetail = resolve }))
+    render(<GitHistoryPanel />)
+    await screen.findByText('Newest commit')
+    fireEvent.click(screen.getByRole('button', { name: /file history/i }))
+    await screen.findByText('a.ts commit 1')
+    fireEvent.click(screen.getByRole('button', { name: /timeline/i }))
+    fireEvent.click(await screen.findByText('Newest commit'))
+
+    fireEvent.click(screen.getByRole('button', { name: /file history/i }))
+    await act(async () => resolveDetail({
+      ...makeCommit('tip', 'Newest commit'),
+      stats: { additions: 0, deletions: 0, total: 0 },
+      files: [],
+    } as unknown as Awaited<ReturnType<typeof fetchCommitDetailViaProxy>>))
+
+    expect(screen.getByText('a.ts commit 1')).toBeInTheDocument()
+    expect(screen.getByText('All commits loaded')).toBeInTheDocument()
+  })
+
+  it('offers more commits when the loaded ones are all merges', async () => {
+    openRepository()
+    const merges = page('repo', 1, 30).map(commit => ({ ...commit, parents: [{ sha: 'p1' }, { sha: 'p2' }] }))
+    vi.mocked(fetchCommitsViaProxy).mockResolvedValue(merges)
+    render(<GitHistoryPanel />)
+    await screen.findByText('repo commit 1')
+
+    fireEvent.click(screen.getByRole('button', { name: /insights/i }))
+
+    expect(screen.getByText(/not enough commit data/i)).toBeInTheDocument()
+    expect(screen.getByText('Based on the 30 most recent commits')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled()
   })
 })

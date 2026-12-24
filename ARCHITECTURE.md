@@ -489,8 +489,8 @@ Line-by-line blame, commit timeline, file-specific history, and commit detail wi
 ### View Pipeline
 
 1. **Blame view** — `GitHistoryPanel` calls `fetchBlame` from the `useGitHistory` hook (`hooks/use-git-history.ts`) to fetch blame data for the currently selected file via the GraphQL proxy, and passes it to the prop-driven `BlameView`. Blame ranges are expanded into per-line annotations by `blame-utils.ts`. Lines are colored with an age-based heatmap (newer = green, older = red).
-2. **Commit timeline** — `useGitHistory` fetches paginated commit history (`fetchCommits`, `loadMoreCommits`) and groups commits by date with `groupCommitsByDate()` from `commit-utils.ts`. `CommitTimeline` renders the groups and load-more callback it receives as props.
-3. **File history** — `FileHistoryList` shows commits that modified a specific file, driven by the `path` query parameter on the commits API.
+2. **Commit timeline** — `useGitHistory` fetches paginated commit history (`fetchCommits`, `loadMoreCommits`) and groups commits by date with `groupCommitsByDate()` from `commit-utils.ts`. Further pages are pages of the newest listed commit: the history of the last listed one leaves out commits on parallel branches. `CommitTimeline` renders the groups and load-more callback it receives as props.
+3. **File history** — `FileHistoryList` shows commits that modified a specific file, driven by the `path` query parameter on the commits API and paginated (`fetchFileHistory`, `loadMoreFileHistory`). It starts at the commit the timeline starts at, if that is loaded.
 4. **Commit detail** — `useGitHistory`'s `fetchCommitDetail` loads a single commit's metadata and patch, which `CommitDetailView` renders. `parsePatch()` in `diff-utils.ts` converts unified diffs into structured hunks with line numbers for rendering.
 5. **File sync** — `AppProvider.selectedFilePath` syncs the currently selected file from the code browser, enabling file-aware blame without explicit user selection.
 
@@ -498,6 +498,7 @@ Line-by-line blame, commit timeline, file-specific history, and commit detail wi
 
 The Git History panel includes an **Insights** sub-tab providing visual analytics derived from commit history.
 
+- **Coverage** — Insights use the commits that the timeline has loaded, and say so while the repository has more.
 - **Coding hours estimation** — `lib/git-history/hours-estimation.ts` implements a session-based algorithm that groups commits into coding sessions and estimates total development hours.
 - **Pulse Cards** — Summary metric cards showing total estimated hours, contributor count, active days (highest single-contributor count), and average session length (`insights-pulse-cards.tsx`).
 - **Hours Chart** — Recharts area chart displaying estimated coding hours over time (`insights-hours-chart.tsx`).

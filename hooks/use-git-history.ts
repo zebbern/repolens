@@ -21,6 +21,15 @@ import {
 export type GitHistoryView = 'timeline' | 'blame' | 'file-history' | 'commit-detail' | 'insights'
 
 const PER_PAGE = 30
+const NO_COMMITS: GitHubCommit[] = []
+
+interface FileHistory {
+  path: string
+  ref?: string
+  commits: GitHubCommit[]
+  page: number
+  hasMore: boolean
+}
 
 interface UseGitHistoryReturn {
   /** Current view mode */
@@ -32,6 +41,10 @@ interface UseGitHistoryReturn {
   commitsSession: RepositorySession | null
   /** Commits for a specific file */
   fileCommits: GitHubCommit[]
+  /** File that `fileCommits` belongs to, or null while none is loaded */
+  fileHistoryPath: string | null
+  /** Whether the file has more commits to load */
+  hasMoreFileCommits: boolean
   /** Expanded commit detail */
   selectedCommit: CommitDetail | null
   /** Loading state */
@@ -49,16 +62,20 @@ interface UseGitHistoryReturn {
 
   /** Fetch blame data for a file */
   fetchBlame: (owner: string, name: string, ref: string, path: string) => Promise<void>
-  /** Fetch repo-wide commits: from the start of `ref` (default branch if unset), or the page after commit `sha` */
-  fetchCommits: (owner: string, name: string, opts?: { sha?: string; ref?: string }) => Promise<void>
-  /** Fetch commits for a specific file, on `ref` or the default branch */
+  /** Fetch the newest repo-wide commits of `ref`, or of the default branch */
+  fetchCommits: (owner: string, name: string, opts?: { ref?: string }) => Promise<void>
+  /** Fetch the newest commits of a file from `ref` (branch, tag or commit), or from the default branch */
   fetchFileHistory: (owner: string, name: string, path: string, ref?: string) => Promise<void>
   /** Fetch detailed commit information */
   fetchCommitDetail: (owner: string, name: string, sha: string) => Promise<void>
   /** Load next page of commits */
   loadMoreCommits: (owner: string, name: string) => Promise<void>
+  /** Load next page of commits for the file of `fileHistoryPath` */
+  loadMoreFileHistory: (owner: string, name: string) => Promise<void>
   /** Switch view mode */
   setViewMode: (mode: GitHistoryView) => void
+  /** Cancel the request in progress and clear the error */
+  cancelRequest: () => void
   /** Clear error state */
   clearError: () => void
   /** Reset all state */
@@ -75,7 +92,7 @@ export function useGitHistory(
   const [blameData, setBlameData] = useState<BlameData | null>(null)
   const [commits, setCommits] = useState<GitHubCommit[]>([])
   const [commitsSession, setCommitsSession] = useState<RepositorySession | null>(null)
-  const [fileCommits, setFileCommits] = useState<GitHubCommit[]>([])
+  const [fileHistory, setFileHistory] = useState<FileHistory | null>(null)
   const [selectedCommit, setSelectedCommit] = useState<CommitDetail | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -146,7 +163,7 @@ export function useGitHistory(
   const fetchCommits = useCallback(async (
     owner: string,
     name: string,
-    opts?: { sha?: string; ref?: string },
+    opts?: { ref?: string },
   ) => {
     const requestSession = repositorySession
     if (!isRepositorySessionCurrent(requestSession)) return
@@ -155,20 +172,15 @@ export function useGitHistory(
     setError(null)
     try {
       const data = await fetchCommitsViaProxy(owner, name, {
-        sha: opts?.sha ?? opts?.ref,
+        sha: opts?.ref,
         perPage: PER_PAGE,
         signal: operation.controller.signal,
       })
       if (!isOperationCurrent(operation, requestSession)) return
-      if (opts?.sha) {
-        // Paginated load — append (skip first since it's the sha itself)
-        setCommits(prev => [...prev, ...data.slice(1)])
-      } else {
-        setCommits(data)
-      }
+      setCommits(data)
       setHasMore(data.length >= PER_PAGE)
       setCommitsSession(requestSession)
-      setCurrentPage(opts?.sha ? page => page + 1 : 1)
+      setCurrentPage(1)
     } catch (err) {
       if (!isOperationCurrent(operation, requestSession)) return
       setError(err instanceof Error ? err.message : 'Failed to load commits')
@@ -186,6 +198,7 @@ export function useGitHistory(
     const requestSession = repositorySession
     if (!isRepositorySessionCurrent(requestSession)) return
     const operation = beginOperation()
+    setFileHistory(null)
     setIsLoading(true)
     setError(null)
     try {
@@ -195,7 +208,7 @@ export function useGitHistory(
         signal: operation.controller.signal,
       })
       if (!isOperationCurrent(operation, requestSession)) return
-      setFileCommits(data)
+      setFileHistory({ path, ref, commits: data, page: 1, hasMore: data.length >= PER_PAGE })
     } catch (err) {
       if (!isOperationCurrent(operation, requestSession)) return
       setError(err instanceof Error ? err.message : 'Failed to load file history')
@@ -233,31 +246,92 @@ export function useGitHistory(
     owner: string,
     name: string,
   ) => {
-    if (!isRepositorySessionCurrent(repositorySession)) return
+    const requestSession = repositorySession
+    if (!isRepositorySessionCurrent(requestSession)) return
     if (commits.length === 0 || !hasMore) return
-    const lastSha = commits[commits.length - 1].sha
-    await fetchCommits(owner, name, { sha: lastSha })
-  }, [commits, hasMore, fetchCommits, repositorySession, isRepositorySessionCurrent])
+    const operation = beginOperation()
+    const page = currentPage + 1
+    setIsLoading(true)
+    setError(null)
+    try {
+      const data = await fetchCommitsViaProxy(owner, name, {
+        // Pages of the newest commit stay the same when someone pushes. The history of the last
+        // listed commit would leave out the commits on parallel branches.
+        sha: commits[0].sha,
+        perPage: PER_PAGE,
+        page,
+        signal: operation.controller.signal,
+      })
+      if (!isOperationCurrent(operation, requestSession)) return
+      setCommits(prev => [...prev, ...data])
+      setHasMore(data.length >= PER_PAGE)
+      setCurrentPage(page)
+    } catch (err) {
+      if (!isOperationCurrent(operation, requestSession)) return
+      setError(err instanceof Error ? err.message : 'Failed to load commits')
+    } finally {
+      if (isOperationCurrent(operation, requestSession)) setIsLoading(false)
+    }
+  }, [beginOperation, commits, currentPage, hasMore, isOperationCurrent, repositorySession, isRepositorySessionCurrent])
+
+  const loadMoreFileHistory = useCallback(async (
+    owner: string,
+    name: string,
+  ) => {
+    const requestSession = repositorySession
+    if (!isRepositorySessionCurrent(requestSession)) return
+    if (!fileHistory?.hasMore) return
+    const operation = beginOperation()
+    const page = fileHistory.page + 1
+    setIsLoading(true)
+    setError(null)
+    try {
+      const data = await fetchFileCommitsViaProxy(owner, name, fileHistory.path, {
+        sha: fileHistory.ref,
+        perPage: PER_PAGE,
+        page,
+        signal: operation.controller.signal,
+      })
+      if (!isOperationCurrent(operation, requestSession)) return
+      // A push to a branch moves commits that are already listed to the next page.
+      const listed = new Set(fileHistory.commits.map(commit => commit.sha))
+      setFileHistory({
+        ...fileHistory,
+        commits: [...fileHistory.commits, ...data.filter(commit => !listed.has(commit.sha))],
+        page,
+        hasMore: data.length >= PER_PAGE,
+      })
+    } catch (err) {
+      if (!isOperationCurrent(operation, requestSession)) return
+      setError(err instanceof Error ? err.message : 'Failed to load file history')
+    } finally {
+      if (isOperationCurrent(operation, requestSession)) setIsLoading(false)
+    }
+  }, [beginOperation, fileHistory, isOperationCurrent, repositorySession, isRepositorySessionCurrent])
 
   const clearError = useCallback(() => {
     setError(null)
   }, [])
 
-  const reset = useCallback(() => {
+  const cancelRequest = useCallback(() => {
     operationRef.current?.controller.abort()
     operationRef.current = null
     generationRef.current += 1
+    setIsLoading(false)
+    setError(null)
+  }, [])
+
+  const reset = useCallback(() => {
+    cancelRequest()
     setViewMode('timeline')
     setBlameData(null)
     setCommits([])
     setCommitsSession(null)
-    setFileCommits([])
+    setFileHistory(null)
     setSelectedCommit(null)
-    setIsLoading(false)
-    setError(null)
     setHasMore(false)
     setCurrentPage(1)
-  }, [])
+  }, [cancelRequest])
 
   const hydrateCommits = useCallback((data: { commits: GitHubCommit[]; hasMore: boolean }) => {
     if (!isRepositorySessionCurrent(repositorySession)) return
@@ -265,7 +339,7 @@ export function useGitHistory(
     setCommits(data.commits)
     setHasMore(data.hasMore)
     setCommitsSession(repositorySession)
-    setCurrentPage(1)
+    setCurrentPage(Math.ceil(data.commits.length / PER_PAGE))
     setIsLoading(false)
   }, [beginOperation, repositorySession, isRepositorySessionCurrent])
 
@@ -274,7 +348,9 @@ export function useGitHistory(
     blameData,
     commits,
     commitsSession,
-    fileCommits,
+    fileCommits: fileHistory?.commits ?? NO_COMMITS,
+    fileHistoryPath: fileHistory?.path ?? null,
+    hasMoreFileCommits: fileHistory?.hasMore ?? false,
     selectedCommit,
     isLoading,
     error,
@@ -287,7 +363,9 @@ export function useGitHistory(
     fetchFileHistory,
     fetchCommitDetail,
     loadMoreCommits,
+    loadMoreFileHistory,
     setViewMode,
+    cancelRequest,
     clearError,
     reset,
     hydrateCommits,

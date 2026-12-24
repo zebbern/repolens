@@ -50,6 +50,8 @@ describe('FileHistoryList', () => {
         ]}
         filePath="src/index.ts"
         onCommitClick={onCommitClick}
+        onLoadMore={vi.fn()}
+        hasMore={false}
         isLoading={false}
       />,
     )
@@ -66,6 +68,8 @@ describe('FileHistoryList', () => {
         commits={[]}
         filePath="file.ts"
         onCommitClick={onCommitClick}
+        onLoadMore={vi.fn()}
+        hasMore={false}
         isLoading={true}
       />,
     )
@@ -79,6 +83,8 @@ describe('FileHistoryList', () => {
         commits={[]}
         filePath="file.ts"
         onCommitClick={onCommitClick}
+        onLoadMore={vi.fn()}
+        hasMore={false}
         isLoading={false}
       />,
     )
@@ -94,6 +100,8 @@ describe('FileHistoryList', () => {
         commits={[makeCommit('xyz', '2024-06-15T10:00:00Z')]}
         filePath="file.ts"
         onCommitClick={onCommitClick}
+        onLoadMore={vi.fn()}
+        hasMore={false}
         isLoading={false}
       />,
     )

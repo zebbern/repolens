@@ -117,7 +117,7 @@ function makeEstimate(overrides: Partial<AuthorHoursEstimate> = {}): AuthorHours
 
 describe('InsightsView', () => {
   it('renders empty state when given empty commits array', () => {
-    render(<InsightsView commits={[]} />)
+    render(<InsightsView commits={[]} hasMore={false} isLoading={false} onLoadMore={vi.fn()} />)
 
     expect(
       screen.getByText(/not enough commit data to generate insights/i),
@@ -126,7 +126,7 @@ describe('InsightsView', () => {
 
   it('renders all section containers when given valid commits', () => {
     const commits = makeCommitSeries()
-    const { container } = render(<InsightsView commits={commits} />)
+    const { container } = render(<InsightsView commits={commits} hasMore={false} isLoading={false} onLoadMore={vi.fn()} />)
 
     // Pulse cards render stat labels
     expect(screen.getByText('Total Hours')).toBeInTheDocument()
@@ -150,7 +150,7 @@ describe('InsightsView', () => {
         parents: [{ sha: 'p1' }, { sha: 'p2' }],
       }),
     ]
-    render(<InsightsView commits={mergeCommits} />)
+    render(<InsightsView commits={mergeCommits} hasMore={false} isLoading={false} onLoadMore={vi.fn()} />)
 
     expect(
       screen.getByText(/not enough commit data to generate insights/i),

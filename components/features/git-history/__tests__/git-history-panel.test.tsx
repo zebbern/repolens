@@ -35,6 +35,11 @@ vi.mock('@/lib/github/client', () => ({
   fetchFileViaProxy: vi.fn(),
 }))
 
+// Loading the real chart library takes seconds.
+vi.mock('@/lib/lazy-recharts', () => ({
+  loadRecharts: vi.fn(() => Promise.resolve(null)),
+}))
+
 vi.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   TooltipContent: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -302,9 +307,10 @@ describe('GitHistoryPanel', () => {
       'test', 'repo', 'a.ts', expect.objectContaining({ sha: 'tip' }),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    // By text: a search by role computes the name of every commit row, which is slow.
+    fireEvent.click(screen.getByText('Load more'))
     fireEvent.click(await screen.findByText('a.ts commit 35'))
-    fireEvent.click(await screen.findByRole('button', { name: /back/i }))
+    fireEvent.click(await screen.findByText('Back'))
 
     expect(await screen.findByText('35 commits')).toBeInTheDocument()
   })

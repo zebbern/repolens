@@ -4,6 +4,7 @@
 import type { CodeIndex } from '../code-index'
 import { getFileLines } from '../code-index'
 import type { CodeIssue } from './types'
+import { LOCKFILE_NAMES } from './workspaces'
 
 // ---------------------------------------------------------------------------
 // Suspicious patterns in lifecycle scripts
@@ -14,7 +15,9 @@ const SUSPICIOUS_SCRIPT_PATTERNS = [
   /\bhttp:\/\//i,
   /\bhttps:\/\//i,
   /\beval\b/,
-  /\bexec\b/,
+  // A call or the shell command, not a package runner such as `pnpm exec`
+  /\bexec\s*\(/,
+  /(?:^|[;&|("'])\s*exec\s/,
   /\bchild_process\b/,
   /\bBuffer\.from\b/,
   /\batob\b/,
@@ -40,11 +43,7 @@ function findLine(lines: string[], needle: string, startLine = 0): number {
 /** Check whether any lockfile exists alongside a package.json in the code index. */
 function hasLockfile(codeIndex: CodeIndex, pkgPath: string): boolean {
   const dir = pkgPath.includes('/') ? pkgPath.substring(0, pkgPath.lastIndexOf('/') + 1) : ''
-  return (
-    codeIndex.files.has(`${dir}package-lock.json`) ||
-    codeIndex.files.has(`${dir}pnpm-lock.yaml`) ||
-    codeIndex.files.has(`${dir}yarn.lock`)
-  )
+  return LOCKFILE_NAMES.some(name => codeIndex.files.has(dir + name))
 }
 
 /** Determine if a path is a GitHub Actions workflow file. */
@@ -60,7 +59,7 @@ function scanPackageJson(
   path: string,
   content: string,
   lines: string[],
-  codeIndex: CodeIndex,
+  hasOwnOrWorkspaceLockfile: boolean,
   issues: CodeIssue[],
 ): void {
   let pkg: Record<string, unknown>
@@ -104,14 +103,14 @@ function scanPackageJson(
   }
 
   // 2. Missing lockfile
-  if (!hasLockfile(codeIndex, path)) {
+  if (!hasOwnOrWorkspaceLockfile) {
     issues.push({
       id: `supply-chain-no-lockfile-${path}`,
       ruleId: 'supply-chain-no-lockfile',
       category: 'security',
       severity: 'warning',
       title: 'Missing Lockfile',
-      description: 'No package-lock.json, pnpm-lock.yaml, or yarn.lock found alongside this package.json. Without a lockfile, dependency versions are non-deterministic and vulnerable to substitution attacks.',
+      description: `No lockfile (${LOCKFILE_NAMES.join(', ')}) found alongside this package.json or at the root of its workspace. Without a lockfile, dependency versions are non-deterministic and vulnerable to substitution attacks.`,
       file: path,
       line: 1,
       column: 0,
@@ -737,7 +736,8 @@ function scanPythonRequirements(
 // Main entry point
 // ---------------------------------------------------------------------------
 
-export function scanSupplyChain(codeIndex: CodeIndex): CodeIssue[] {
+/** @param lockedPackages package.json files that the lockfile of their workspace covers. */
+export function scanSupplyChain(codeIndex: CodeIndex, lockedPackages: ReadonlySet<string> = new Set()): CodeIssue[] {
   const issues: CodeIssue[] = []
 
   for (const [path, file] of codeIndex.files) {
@@ -747,7 +747,7 @@ export function scanSupplyChain(codeIndex: CodeIndex): CodeIssue[] {
     const filename = path.split('/').pop() || ''
 
     if (filename === 'package.json') {
-      scanPackageJson(path, content, lines, codeIndex, issues)
+      scanPackageJson(path, content, lines, hasLockfile(codeIndex, path) || lockedPackages.has(path), issues)
       scanPackageJsonExtended(path, content, lines, issues)
     }
 

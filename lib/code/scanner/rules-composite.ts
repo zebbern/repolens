@@ -217,7 +217,7 @@ export const COMPOSITE_RULES: CompositeRule[] = [
     sinkPattern: /export\s+(?:async\s+)?function\s+(?:GET|POST|PUT|DELETE|PATCH)\s*\(/,
     mitigations: [/getServerSession|getSession|auth\s*\(|verifyToken|requireAuth|isAuthenticated|cookies\s*\(|headers\s*\(.*authorization|getToken|withAuth|authenticate/i],
     mustNotContain: [/webhook|ping|public|cron|sitemap|robots|favicon|manifest|opengraph|og-image/i],
-    excludeFiles: /\/(?:health|status|ping|webhook|cron|sitemap|robots|favicon|manifest|opengraph|og-image)\//i,
+    excludeFiles: /\/(?:health|status|ping|webhook|cron|sitemap|robots|favicon|manifest|opengraph|og-image|[\w.-]+\.(?:txt|xml))\//i,
     confidence: 'medium',
   },
 
@@ -263,6 +263,7 @@ export const COMPOSITE_RULES: CompositeRule[] = [
     fileFilter: PY,
     requiredPatterns: [
       /def\s+(post|put|patch|delete)\s*\(self/,
+      /^[ \t]*(?:from|import)[ \t]+(?:django|rest_framework)\b|(?:APIView|ViewSet)\b/m,
     ],
     sinkPattern: /def\s+(post|put|patch|delete)\s*\(self/,
     mitigations: [/csrf|CsrfViewMiddleware|@csrf_protect/i],

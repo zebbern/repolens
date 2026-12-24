@@ -223,6 +223,19 @@ describe('Phase 2: Composite Rules', () => {
       expect(hits[0].cwe).toBe('CWE-1385')
     })
 
+    it.each([
+      ['a call to a function that ends in ws', "test('x', t => { t.throws(() => run()) })"],
+      ['the word throws before a bracket', '// The runtime throws (e.g. for cycles).'],
+    ])('does not mistake %s for a WebSocket server', async (_name, code) => {
+      const result = await scanCode('src/run.ts', code, 'typescript')
+      expect(issuesForRule(result.issues, 'composite-websocket-no-auth')).toEqual([])
+    })
+
+    it('detects an express-ws route without auth', async () => {
+      const result = await scanCode('src/server.ts', "app.ws('/echo', socket => socket.send('hi'))", 'typescript')
+      expect(issuesForRule(result.issues, 'composite-websocket-no-auth')).toHaveLength(1)
+    })
+
     it('A14: suppresses WebSocket rule when verifyClient present', async () => {
       const code = [
         "const { WebSocketServer } = require('ws')",

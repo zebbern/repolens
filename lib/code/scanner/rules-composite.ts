@@ -467,9 +467,9 @@ export const COMPOSITE_RULES: CompositeRule[] = [
     learnMoreUrl: 'https://cwe.mitre.org/data/definitions/1385.html',
     fileFilter: JS_TS,
     requiredPatterns: [
-      /new\s+WebSocket|WebSocketServer|ws\s*\(/,
+      /new\s+WebSocket|WebSocketServer|\bws\s*\(/,
     ],
-    sinkPattern: /new\s+WebSocket|WebSocketServer|ws\s*\(/,
+    sinkPattern: /new\s+WebSocket|WebSocketServer|\bws\s*\(/,
     mitigations: [/verifyClient|authenticate|authorization|token|jwt/i],
     confidence: 'medium',
   },

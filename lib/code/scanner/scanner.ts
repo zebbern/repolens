@@ -25,6 +25,7 @@ import { COMPOSITE_RULES, scanCompositeRules } from './rules-composite'
 import { scanStructuralIssues } from './structural-scanner'
 import { scanSupplyChain } from './supply-chain-scanner'
 import { classifyLine, computeBlockCommentLines, hasInlineSuppression, hasSanitizerNearby, computeDynamicConfidence } from './context-classifier'
+import { gradedFileFilter } from './graded-files'
 import { isLikelyRealSecret } from './entropy'
 import { getAST, analyzeAST, AST_LANGUAGES, clearASTCache } from './ast-analyzer'
 import { isTaintEligible, trackTaint, taintFlowsToIssues } from './taint-tracker'
@@ -693,12 +694,9 @@ interface HealthGrades {
   healthScore: number
   securityGrade: HealthGrade
   qualityGrade: HealthGrade
-  issuesPerKloc: number
 }
 
 function computeHealthGrades(issues: CodeIssue[], sloc: number): HealthGrades {
-  const issuesPerKloc = (issues.length / Math.max(sloc, 1)) * 1000
-
   // Overall health score — absolute severity-based
   const critCount = issues.filter(i => i.severity === 'critical').length
   const warnCount = issues.filter(i => i.severity === 'warning').length
@@ -740,7 +738,7 @@ function computeHealthGrades(issues: CodeIssue[], sloc: number): HealthGrades {
     qualityDensity < 30 ? 'C' :
     qualityDensity < 50 ? 'D' : 'F'
 
-  return { healthGrade, healthScore, securityGrade, qualityGrade, issuesPerKloc }
+  return { healthGrade, healthScore, securityGrade, qualityGrade }
 }
 
 // ---------------------------------------------------------------------------
@@ -1063,8 +1061,16 @@ function finalizeScan(
   }
   const projectRiskScore = scoreProject(issues)
   const riskDistribution = getRiskDistribution(issues)
-  const sloc = Array.from(filesToScan.values()).reduce((sum, file) => sum + file.lineCount, 0)
-  const grades = computeHealthGrades(issues, sloc)
+  // `filesToScan` no longer has the files whose content could not be loaded.
+  const isGraded = gradedFileFilter(codeIndex.files.keys(), filesToScan.keys())
+  let sloc = 0
+  let gradedSloc = 0
+  for (const [path, file] of filesToScan) {
+    sloc += file.lineCount
+    if (isGraded(path)) gradedSloc += file.lineCount
+  }
+  const gradedIssues = issues.filter(issue => isGraded(issue.file))
+  const grades = computeHealthGrades(gradedIssues, gradedSloc)
 
   return {
     repositoryCoverage: codeIndex.coverage,
@@ -1079,7 +1085,8 @@ function finalizeScan(
     scannedAt: new Date(),
     securityGrade: grades.securityGrade,
     qualityGrade: grades.qualityGrade,
-    issuesPerKloc: grades.issuesPerKloc,
+    issuesPerKloc: (issues.length / Math.max(sloc, 1)) * 1000,
+    ungradedIssueCount: issues.length - gradedIssues.length,
     isPartialScan,
     unscannedFileCount: unscannedFileCountOverride ?? countUnscannedFiles(codeIndex),
     isMetadataOnly: metadataOnly,
@@ -1190,6 +1197,14 @@ async function scanIssuesAsyncImpl(
       if (SCANNER_EXCLUDE_PATTERNS.test(path)) continue
       filesToScan.set(path, file)
     }
+  }
+
+  // Scan graded files first: other files must not use up the limit of listed issues per rule.
+  const isListedFirst = gradedFileFilter(codeIndex.files.keys(), filesToScan.keys())
+  for (const [path, file] of Array.from(filesToScan)) {
+    if (isListedFirst(path)) continue
+    filesToScan.delete(path)
+    filesToScan.set(path, file)
   }
 
   // Pre-compute extension-based data structures

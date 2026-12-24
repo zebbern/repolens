@@ -132,6 +132,8 @@ export interface ScanResults {
   unscannedFileCount?: number
   /** True when only metadata-only rules were evaluated (no content parsing). */
   isMetadataOnly?: boolean
+  /** Number of issues in test, docs and example files, which the grades leave out */
+  ungradedIssueCount?: number
   /** Number of issues suppressed by inline comments */
   suppressionCount: number
   /** CVSS-like project risk score (0.0–10.0), weighted average of issue scores */

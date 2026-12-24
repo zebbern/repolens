@@ -1,6 +1,7 @@
 "use client"
 
 import type { ScanResults } from '@/lib/code/issue-scanner'
+import { ungradedIssuesNotice } from '@/lib/code/scanner/graded-files'
 import type { BatchProgress } from '@/hooks/use-batch-operations'
 import { GRADE_CONFIG, getRiskScoreColor } from './constants'
 import { cn } from '@/lib/utils'
@@ -31,6 +32,7 @@ export function IssueSummary({
   onCancelBatch,
 }: IssueSummaryProps) {
   const gradeCfg = GRADE_CONFIG[results.healthGrade]
+  const gradeNotice = ungradedIssuesNotice(results)
   const projectRiskColor = results.projectRiskScore != null ? getRiskScoreColor(results.projectRiskScore) : null
   const riskDist = results.riskDistribution
   const riskDistTotal = riskDist ? riskDist.critical + riskDist.high + riskDist.medium + riskDist.low : 0
@@ -128,6 +130,8 @@ export function IssueSummary({
           <span>{results.languagesDetected.join(', ')}</span>
         )}
       </div>
+
+      {gradeNotice && <p className="text-[10px] text-text-muted mb-3">{gradeNotice}</p>}
 
       {/* Metrics cards: Security Grade, Quality Grade, Issues/KLOC, Suppressions */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">

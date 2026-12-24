@@ -120,6 +120,17 @@ describe('IssueSummary', () => {
     expect(screen.getByText('TypeScript, JavaScript')).toBeInTheDocument()
   })
 
+  it('says how many findings the grades leave out', () => {
+    const { rerender } = render(<IssueSummary results={createResults({ ungradedIssueCount: 26 })} {...baseProps} />)
+    expect(screen.getByText('Grades leave out 26 findings in test, docs, and example files.')).toBeInTheDocument()
+
+    rerender(<IssueSummary results={createResults({ ungradedIssueCount: 1 })} {...baseProps} />)
+    expect(screen.getByText('Grades leave out 1 finding in test, docs, and example files.')).toBeInTheDocument()
+
+    rerender(<IssueSummary results={createResults({ ungradedIssueCount: 0 })} {...baseProps} />)
+    expect(screen.queryByText(/Grades leave out/)).not.toBeInTheDocument()
+  })
+
   it('renders all four metric cards', () => {
     render(
       <IssueSummary

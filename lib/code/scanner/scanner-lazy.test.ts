@@ -316,3 +316,16 @@ describe('ScanResults type fields', () => {
     expect(result.isMetadataOnly).toBe(true)
   })
 })
+
+describe('grades of a scan that loaded only some files', () => {
+  it('grades the loaded files when none of them is product code', async () => {
+    const loaded = indexFile(createEmptyIndex(), 'examples/run.ts', 'const x = eval(input)', 'typescript')
+    const index = batchIndexMetadataOnly(loaded, [{ path: 'src/app.ts', language: 'typescript', lineCount: 10 }])
+
+    const result = await scan(index, null)
+
+    expect(result.unscannedFileCount).toBe(1)
+    expect(result.securityGrade).toBe('F')
+    expect(result.ungradedIssueCount).toBe(0)
+  })
+})

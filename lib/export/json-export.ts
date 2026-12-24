@@ -47,6 +47,7 @@ interface SerializedScanResults {
   summary: ScanResults['summary']
   healthGrade: ScanResults['healthGrade']
   healthScore: ScanResults['healthScore']
+  ungradedIssueCount: ScanResults['ungradedIssueCount']
   languagesDetected: string[]
   rulesEvaluated: number
   scannedFiles: number
@@ -134,6 +135,7 @@ function serializeScanResults(r: ScanResults): SerializedScanResults {
     summary: r.summary,
     healthGrade: r.healthGrade,
     healthScore: r.healthScore,
+    ungradedIssueCount: r.ungradedIssueCount,
     languagesDetected: r.languagesDetected,
     rulesEvaluated: r.rulesEvaluated,
     scannedFiles: r.scannedFiles,

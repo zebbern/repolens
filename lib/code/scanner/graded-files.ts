@@ -21,6 +21,14 @@ const DJANGO_PROJECT = /(?:^|\/)manage\.py$/
 const CODE_EXTENSIONS = [...Object.values(LANG_EXTENSIONS).flat(), '.vue', '.svelte']
 const CONFIG_FILE = /(?:^|\/)(?:[^/]+\.config|\.[^/]+rc)\.[cm]?[jt]s$/i
 
+/** Files that Next.js loads: the special files of the `app` folder, and everything in `pages`. */
+const NEXT_FILE = /(?:^|\/)(?:app\/(?:.+\/)?(?:page|layout|template|default|loading|error|global-error|not-found|forbidden|unauthorized|route|sitemap|robots|manifest|icon|apple-icon|opengraph-image|twitter-image)|pages\/.+|middleware|proxy|instrumentation(?:-client)?)\.[jt]sx?$/
+
+/** Whether a tool or framework loads the file by its name, so that no other file has to import it. */
+export function isLoadedByName(path: string): boolean {
+  return CONFIG_FILE.test(path) || NEXT_FILE.test(path)
+}
+
 function parentFolder(path: string): string {
   return path.slice(0, Math.max(path.lastIndexOf('/'), 0))
 }

@@ -1,7 +1,7 @@
 import type { CodeIndex, IndexedFile } from '@/lib/code/code-index'
 import { buildSearchRegex, createEmptyIndex, indexFile, searchIndexAsync, getFileContent, getFileContentSync, resolveFileContentBatches, resolveFileContents, validateSearchRegex } from '@/lib/code/code-index'
 import { yieldToEventLoop } from '@/lib/code/yield'
-import { normalizePath, resolveAliasImport, resolveRelativeImport } from '@/lib/code/parser/utils'
+import { normalizePath, resolveAliasImport, resolveRelativeImport, typeScriptSources } from '@/lib/code/parser/utils'
 import { LANG_EXTENSIONS } from '@/lib/code/scanner/constants'
 import { SYMBOL_PATTERNS } from '@/lib/ai/structural-index'
 import {
@@ -704,6 +704,12 @@ function resolveImportToFilePath(
   const exactMatch = lookup.exact.get(normalized)
   if (exactMatch) return exactMatch
 
+  // TypeScript source of a compiled name (`import './utils.js'` -> `utils.ts`)
+  for (const source of typeScriptSources(normalized)) {
+    const sourceMatch = lookup.exact.get(source)
+    if (sourceMatch) return sourceMatch
+  }
+
   // 2. Extension-less match (most common: `import './utils'` -> `utils.ts`)
   const extMatch = lookup.withoutExt.get(normalized)
   if (extMatch) return extMatch
@@ -922,7 +928,7 @@ async function executeGenerateDiagram(
           // edges point at repository directories, not at './' or '../' fragments.
           const specifier = m[1]
           const target = specifier.startsWith('@/')
-            ? resolveAliasImport(specifier, indexedPaths) ?? normalizePath(specifier.slice(2))
+            ? resolveAliasImport(specifier, indexedPaths, filePath) ?? normalizePath(specifier.slice(2))
             : resolveRelativeImport(specifier, filePath, indexedPaths) ?? normalizePath(`${fileDir}/${specifier}`)
           const targetDir = target.split('/').slice(0, -1).join('/') || '(root)'
           if (targetDir !== dir) {

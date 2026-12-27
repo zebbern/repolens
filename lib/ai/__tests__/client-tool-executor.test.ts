@@ -432,6 +432,15 @@ describe('executeToolLocally — getFileStats', () => {
 // getProjectOverview
 // ---------------------------------------------------------------------------
 
+describe('executeToolLocally — analyzeImports', () => {
+  it('finds the files that import a TypeScript file by its .js name', async () => {
+    let index = indexFile(createEmptyIndex(), 'src/a.ts', "import { b } from './b.js'", 'typescript')
+    index = indexFile(index, 'src/b.ts', 'export const b = 1', 'typescript')
+    const { importedBy } = JSON.parse(await executeToolLocally('analyzeImports', { path: 'src/b.ts' }, index))
+    expect(importedBy).toEqual(['src/a.ts'])
+  })
+})
+
 describe('executeToolLocally — getProjectOverview', () => {
   it('returns totalFiles, totalLines, and languages', async () => {
     const index = buildMockIndex()

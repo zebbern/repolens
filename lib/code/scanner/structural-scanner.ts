@@ -3,6 +3,7 @@
 
 import type { CodeIndex } from '../code-index'
 import type { FullAnalysis } from '../import-parser'
+import { isLoadedByName } from './graded-files'
 import type { CodeIssue } from './types'
 
 export function scanStructuralIssues(codeIndex: CodeIndex, analysis: FullAnalysis | null): CodeIssue[] {
@@ -76,6 +77,7 @@ export function scanStructuralIssues(codeIndex: CodeIndex, analysis: FullAnalysi
     const importers = analysis.graph.reverseEdges.get(path)
     if (analysis.topology.entryPoints.includes(path)) continue
     if (/config|\.d\.ts|index\.(ts|js)$|\.test\.|\.spec\.|__tests__|__init__|migrations/i.test(path)) continue
+    if (isLoadedByName(path)) continue
     if (fileAnalysis.exports.length === 0) continue
     if (analysis.topology.orphans.includes(path)) continue
 

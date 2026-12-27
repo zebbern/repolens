@@ -6,6 +6,8 @@ export interface ResolvedImport {
   specifiers: string[]
   isExternal: boolean
   isDefault: boolean
+  /** The import only names types, so it is gone when the program runs. */
+  isTypeOnly?: boolean
 }
 
 export interface ExportInfo {

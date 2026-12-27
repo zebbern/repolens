@@ -70,6 +70,27 @@ describe('resolveRelativeImport', () => {
     expect(result).toBe('lib/core.ts')
   })
 
+  it.each([
+    ['./a.js', 'src/a.ts'],
+    ['./view.js', 'src/view.tsx'],
+    ['./view.jsx', 'src/view.tsx'],
+    ['./esm.mjs', 'src/esm.mts'],
+    ['./common.cjs', 'src/common.cts'],
+    ['./nested/index.js', 'src/nested/index.ts'],
+  ])('finds the TypeScript source of %s', (source, expected) => {
+    const paths = new Set(['src/a.ts', 'src/view.tsx', 'src/esm.mts', 'src/common.cts', 'src/nested/index.ts'])
+    expect(resolveRelativeImport(source, 'src/app.ts', paths)).toBe(expected)
+  })
+
+  it('prefers the file with the exact name over a TypeScript source', () => {
+    expect(resolveRelativeImport('./a.js', 'src/app.ts', new Set(['src/a.ts', 'src/a.js']))).toBe('src/a.js')
+  })
+
+  it.each([['../', 'test/app.js'], ['..', 'test/app.js'], ['../..', 'examples/auth/index.js'], ['.', 'app.js']])(
+    'finds the index file in the root folder for %s', (source, importer) => {
+      expect(resolveRelativeImport(source, importer, new Set(['index.js', 'test/app.js']))).toBe('index.js')
+    })
+
   it('returns null for unresolvable import', () => {
     const result = resolveRelativeImport('./nonexistent', 'src/app.ts', indexedPaths)
     expect(result).toBeNull()
@@ -96,6 +117,18 @@ describe('resolveAliasImport', () => {
   it('resolves ~/ alias', () => {
     const result = resolveAliasImport('~/lib/auth', indexedPaths)
     expect(result).toBeTruthy()
+  })
+
+  it('finds the TypeScript source of a .js import', () => {
+    expect(resolveAliasImport('@/lib/session.js', new Set(['src/lib/session.ts']))).toBe('src/lib/session.ts')
+  })
+
+  it('looks in the package of the importing file before the root of the repository', () => {
+    const paths = new Set(['package.json', 'lib/auth.ts', 'lib/log.ts', 'packages/docs/package.json', 'packages/docs/lib/auth.ts'])
+    const importer = 'packages/docs/app/page.tsx'
+    expect(resolveAliasImport('@/lib/auth', paths, importer)).toBe('packages/docs/lib/auth.ts')
+    expect(resolveAliasImport('@/lib/log', paths, importer)).toBe('lib/log.ts')
+    expect(resolveAliasImport('@/lib/auth', paths, 'app/page.tsx')).toBe('lib/auth.ts')
   })
 
   it('returns null for non-alias import', () => {

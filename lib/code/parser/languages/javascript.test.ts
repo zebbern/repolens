@@ -91,6 +91,8 @@ describe('extractJsImports', () => {
       `export type { A } from './utils'`,
       `export type * from './utils'`,
       `export { type A } from './utils'`,
+      `// import { b } from './utils'\nimport type { A } from './utils'`,
+      `/**\n * import { b } from './utils'\n */\nimport type { A } from './utils'`,
       `import type { A } from './utils'\nexport type { A } from './utils'`,
     ])('marks %s', code => {
       expect(extractJsImports(code, filePath, indexedPaths)).toMatchObject([{ resolvedPath: 'src/utils.ts', isTypeOnly: true }])
@@ -101,6 +103,8 @@ describe('extractJsImports', () => {
       `import { type A, b } from './utils'`,
       `import b, { type A } from './utils'`,
       `import type from './utils'`,
+      `import types from './utils'`,
+      `import typeDefs from './utils'`,
       `import { type } from './utils'`,
       `import { type as b } from './utils'`,
       `import {} from './utils'`,
@@ -114,6 +118,15 @@ describe('extractJsImports', () => {
       expect(result).toHaveLength(1)
       expect(result[0].isTypeOnly).toBeUndefined()
     })
+  })
+
+  it.each([`/* eslint-disable */ import { a } from './utils'`, `/**\n * License\n */import { a } from './utils'`])(
+    'counts an import after a comment on the same line: %s', code => {
+      expect(extractJsImports(code, filePath, indexedPaths)).toMatchObject([{ source: './utils' }])
+    })
+
+  it('does not count an import that is commented out', () => {
+    expect(extractJsImports(`// import { a } from './utils'\n  // const b = require('./helpers')`, filePath, indexedPaths)).toEqual([])
   })
 
   describe('CommonJS require', () => {

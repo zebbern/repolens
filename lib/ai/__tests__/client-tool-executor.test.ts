@@ -433,6 +433,19 @@ describe('executeToolLocally — getFileStats', () => {
 // ---------------------------------------------------------------------------
 
 describe('executeToolLocally — analyzeImports', () => {
+  it.each([
+    ['by an alias of its package', 'packages/docs/lib/auth.ts', { 'packages/docs/app/page.tsx': "import { a } from '@/lib/auth'" }],
+    ['by an alias of the src folder', 'src/lib/log.ts', { 'src/b.ts': "import { log } from '@/lib/log.js'" }],
+    ['as the root folder', 'index.js', { 'test/a.js': "const x = require('../')" }],
+    ['from a .cjs file', 'src/lib/log.ts', { 'src/c.cjs': "const x = require('./lib/log')" }],
+  ])('finds the files that import a file %s', async (_, target, importers) => {
+    let index = createEmptyIndex()
+    const files = { 'packages/docs/package.json': '{}', 'packages/docs/lib/auth.ts': '', 'lib/auth.ts': '', 'src/lib/log.ts': '', 'index.js': '', ...importers }
+    for (const [path, content] of Object.entries(files)) index = indexFile(index, path, content, 'typescript')
+    const { importedBy } = JSON.parse(await executeToolLocally('analyzeImports', { path: target }, index))
+    expect(importedBy).toEqual(Object.keys(importers))
+  })
+
   it('finds the files that import a TypeScript file by its .js name', async () => {
     let index = indexFile(createEmptyIndex(), 'src/a.ts', "import { b } from './b.js'", 'typescript')
     index = indexFile(index, 'src/b.ts', 'export const b = 1', 'typescript')

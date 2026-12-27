@@ -7,6 +7,7 @@ import type { ScanResults, CodeIssue } from '@/lib/code/issue-scanner'
 import type { CodeIndex } from '@/lib/code/code-index'
 import type { GitHubRepo } from '@/types/repository'
 import type { ProjectSummary } from '@/lib/diagrams/types'
+import { unusedFiles } from '@/lib/diagrams/helpers'
 import { ungradedIssuesNotice } from '@/lib/code/scanner/graded-files'
 import { coverageNotice } from '@/lib/repository'
 
@@ -241,7 +242,7 @@ function appendDependencySection(lines: string[], analysis: FullAnalysis): void 
   lines.push(`- **Total files analyzed**: ${analysis.files.size}`)
   lines.push(`- **Entry points**: ${analysis.topology.entryPoints.length}`)
   lines.push(`- **Hub files**: ${analysis.topology.hubs.length}`)
-  lines.push(`- **Orphan files**: ${analysis.topology.orphans.length}`)
+  lines.push(`- **Orphan files**: ${unusedFiles(analysis).length}`)
   lines.push(`- **Max import depth**: ${analysis.topology.maxDepth}`)
   lines.push('')
 

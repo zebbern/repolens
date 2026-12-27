@@ -2,12 +2,8 @@
 
 import type { CodeIndex } from '@/lib/code/code-index'
 import type { FullAnalysis } from '@/lib/code/import-parser'
-import { gradedFileFilter, isLoadedByName } from '@/lib/code/scanner/graded-files'
 import type { DiagramStats, SummaryDiagramResult, ProjectSummary } from '../types'
-import { computeCommonStats } from '../helpers'
-
-/** Languages whose imports are resolved to files. Files in other languages always look unused. */
-const RESOLVED_LANGUAGES = new Set(['typescript', 'javascript', 'python', 'rust', 'php'])
+import { computeCommonStats, unusedFiles } from '../helpers'
 
 export function generateProjectSummary(analysis: FullAnalysis, codeIndex: CodeIndex): SummaryDiagramResult {
   const { graph, topology, files } = analysis
@@ -78,10 +74,7 @@ export function generateProjectSummary(analysis: FullAnalysis, codeIndex: CodeIn
     .sort((a, b) => b.usedByCount - a.usedByCount)
     .slice(0, 25)
 
-  // Tests, examples, settings and pages are not imported either, but they are in use
-  const isProductFile = gradedFileFilter(files.keys(), files.keys())
-  const orphanFiles = topology.orphans.filter(path =>
-    RESOLVED_LANGUAGES.has(files.get(path)?.language ?? '') && isProductFile(path) && !isLoadedByName(path))
+  const orphanFiles = unusedFiles(analysis)
 
   // Health issues
   const healthIssues: string[] = []

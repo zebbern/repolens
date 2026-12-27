@@ -13,4 +13,5 @@ Both write their imports with the name of the compiled file (`./a.js` for `a.ts`
 3. `@/…` is looked up in the package of the importing file first, then from the root of the repository.
 4. An import that only names types connects two files, but does not make a circular dependency.
 5. The list of unused files leaves out what is not found through imports: documents, languages whose imports are not
-   resolved, tests, docs, examples, settings, and files that Next.js loads by name. "Dead Module" leaves out the last two.
+   resolved, tests, docs, examples, settings, type declarations, and files that Next.js, Python or Django load by name.
+   "Dead Module" leaves out the files that are loaded by name. Every screen and report shows the same count.

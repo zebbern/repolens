@@ -64,7 +64,7 @@ const SOURCE_EXTENSIONS: Record<string, string[]> = {
 }
 
 /** The TypeScript files that a path to a compiled file can stand for. */
-export function typeScriptSources(path: string): string[] {
+function typeScriptSources(path: string): string[] {
   const dot = path.lastIndexOf('.')
   return (SOURCE_EXTENSIONS[path.slice(dot)] ?? []).map(ext => path.slice(0, dot) + ext)
 }

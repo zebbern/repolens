@@ -24,9 +24,12 @@ const CONFIG_FILE = /(?:^|\/)(?:[^/]+\.config|\.[^/]+rc)\.[cm]?[jt]s$/i
 /** Files that Next.js loads: the special files of the `app` folder, and everything in `pages`. */
 const NEXT_FILE = /(?:^|\/)(?:app\/(?:.+\/)?(?:page|layout|template|default|loading|error|global-error|not-found|forbidden|unauthorized|route|sitemap|robots|manifest|icon|apple-icon|opengraph-image|twitter-image)|pages\/.+|middleware|proxy|instrumentation(?:-client)?)\.[jt]sx?$/
 
+/** Type declarations, and Python files that Python or Django loads. */
+const LOADED_FILE = /\.d\.[cm]?ts$|(?:^|\/)(?:__(?:init|main)__|setup|manage|apps|admin|asgi|wsgi|settings|urls|migrations\/[^/]+)\.py$/
+
 /** Whether a tool or framework loads the file by its name, so that no other file has to import it. */
 export function isLoadedByName(path: string): boolean {
-  return CONFIG_FILE.test(path) || NEXT_FILE.test(path)
+  return CONFIG_FILE.test(path) || NEXT_FILE.test(path) || LOADED_FILE.test(path)
 }
 
 function parentFolder(path: string): string {

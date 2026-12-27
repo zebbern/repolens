@@ -8,9 +8,22 @@ const REQUIRE_REGEX = /(?:const|let|var)\s+(?:(\{[^}]*\})|(\w+))\s*=\s*require\s
 const EXPORT_FROM_REGEX = /export\s+(?:type\s+)?(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s+from\s+['"]([^'"]+)['"]/g
 
 /** `import type …` or `export type …`, but not a default import that is named `type`. */
-const TYPE_STATEMENT = /^(?:import|export)\s+type\s*(?:[{*]|[\w$]+\s+from\b)/
+const TYPE_STATEMENT = /^(?:import|export)\s+type(?:\s*[{*]|\s+[\w$]+\s+from\b)/
 /** `type A` in braces, but not `type as b`, which renames a value. */
 const TYPE_SPECIFIER = /^type\s+(?!as\b)[\w$]/
+
+/** The start of a line that is a comment, or that is in a block comment with `*` before each line. */
+const LINE_COMMENT = /[ \t]*\/\//y
+const BLOCK_COMMENT = /[ \t]*\/?\*/y
+
+/** Where the comment at the start of a line ends, or the start of the line if there is no comment. */
+function endOfComment(content: string, lineStart: number): number {
+  LINE_COMMENT.lastIndex = BLOCK_COMMENT.lastIndex = lineStart
+  if (LINE_COMMENT.test(content)) return Infinity
+  if (!BLOCK_COMMENT.test(content)) return lineStart
+  const end = content.indexOf('*/', lineStart)
+  return end < 0 ? Infinity : end
+}
 
 function namesInBraces(braces: string): string[] {
   return braces.replace(/[{}]/g, '').split(',').map(name => name.trim()).filter(Boolean)
@@ -21,6 +34,22 @@ function isTypeOnlyStatement(statement: string): boolean {
   if (TYPE_STATEMENT.test(statement)) return true
   const names = namesInBraces(statement.match(/^(?:import|export)\s*(\{[^}]*\})/)?.[1] ?? '')
   return names.length > 0 && names.every(name => TYPE_SPECIFIER.test(name))
+}
+
+/** Find the matches of a statement that are not commented out. */
+function* matchStatements(content: string, statement: RegExp): Generator<RegExpMatchArray> {
+  // Look at each line once, because a minified file can have thousands of imports on one line
+  let lineEnd = content.indexOf('\n')
+  let commentEnd = endOfComment(content, 0)
+  for (const match of content.matchAll(statement)) {
+    let lineStart = -1
+    while (lineEnd >= 0 && lineEnd < match.index) {
+      lineStart = lineEnd + 1
+      lineEnd = content.indexOf('\n', lineStart)
+    }
+    if (lineStart >= 0) commentEnd = endOfComment(content, lineStart)
+    if (match.index >= commentEnd) yield match
+  }
 }
 
 export function extractJsImports(content: string, filePath: string, indexedPaths: Set<string>): ResolvedImport[] {
@@ -43,7 +72,7 @@ export function extractJsImports(content: string, filePath: string, indexedPaths
     })
   }
 
-  for (const m of content.matchAll(IMPORT_REGEX)) {
+  for (const m of matchStatements(content, IMPORT_REGEX)) {
     const namedBraces = m[1] || m[4]
     const namespace = m[2]
     const defaultName = m[3] || m[5]
@@ -54,13 +83,13 @@ export function extractJsImports(content: string, filePath: string, indexedPaths
     add(m[6], specifiers, !!defaultName, isTypeOnlyStatement(m[0]))
   }
 
-  for (const m of content.matchAll(REQUIRE_REGEX)) {
+  for (const m of matchStatements(content, REQUIRE_REGEX)) {
     const specifiers = m[1] ? namesInBraces(m[1]) : []
     if (m[2]) specifiers.push(m[2])
     add(m[3], specifiers, !!m[2], false)
   }
 
-  for (const m of content.matchAll(EXPORT_FROM_REGEX)) add(m[1], [], false, isTypeOnlyStatement(m[0]))
+  for (const m of matchStatements(content, EXPORT_FROM_REGEX)) add(m[1], [], false, isTypeOnlyStatement(m[0]))
 
   return [...imports.values()]
 }

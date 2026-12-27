@@ -1,7 +1,7 @@
 import type { CodeIndex, IndexedFile } from '@/lib/code/code-index'
 import { buildSearchRegex, createEmptyIndex, indexFile, searchIndexAsync, getFileContent, getFileContentSync, resolveFileContentBatches, resolveFileContents, validateSearchRegex } from '@/lib/code/code-index'
 import { yieldToEventLoop } from '@/lib/code/yield'
-import { normalizePath, resolveAliasImport, resolveRelativeImport, typeScriptSources } from '@/lib/code/parser/utils'
+import { normalizePath, resolveAliasImport, resolveRelativeImport } from '@/lib/code/parser/utils'
 import { LANG_EXTENSIONS } from '@/lib/code/scanner/constants'
 import { SYMBOL_PATTERNS } from '@/lib/ai/structural-index'
 import {
@@ -616,6 +616,7 @@ async function executeGetFileStats(
  * Built once per analyzeImports call, reused across all files.
  */
 interface PathLookup {
+  paths: Set<string>
   /** Normalized path -> original path */
   exact: Map<string, string>
   /** Normalized path without extension -> original path */
@@ -646,7 +647,7 @@ function buildPathLookup(paths: string[]): PathLookup {
     }
   }
 
-  return { exact, withoutExt, indexDirs }
+  return { paths: new Set(paths), exact, withoutExt, indexDirs }
 }
 
 /** Resolve a relative path (with ./ or ../ segments) against a base directory. Returns null if '..' exceeds root. */
@@ -704,12 +705,6 @@ function resolveImportToFilePath(
   const exactMatch = lookup.exact.get(normalized)
   if (exactMatch) return exactMatch
 
-  // TypeScript source of a compiled name (`import './utils.js'` -> `utils.ts`)
-  for (const source of typeScriptSources(normalized)) {
-    const sourceMatch = lookup.exact.get(source)
-    if (sourceMatch) return sourceMatch
-  }
-
   // 2. Extension-less match (most common: `import './utils'` -> `utils.ts`)
   const extMatch = lookup.withoutExt.get(normalized)
   if (extMatch) return extMatch
@@ -728,12 +723,18 @@ const REQUIRE_RE = /require\s*\(\s*['"]([^'"]+)['"]\s*\)/g
 // Python import patterns
 const PY_IMPORT_RE = /(?:from\s+(\S+)\s+import|import\s+(\S+))/g
 
+/** Resolve a JS/TS import as the import graph does, so that chat and diagrams agree. */
+function resolveJsImport(source: string, importerPath: string, lookup: PathLookup): string | null {
+  if (source.startsWith('.')) return resolveRelativeImport(source, importerPath, lookup.paths)
+  return resolveAliasImport(source, lookup.paths, importerPath) ?? resolveImportToFilePath(source, importerPath, lookup)
+}
+
 /** Whether `content` (a file at `filePath`) imports `targetPath`. */
 function importsTarget(filePath: string, content: string, targetPath: string, lookup: PathLookup): boolean {
   let isImporter = false
   const ext = filePath.split('.').pop()?.toLowerCase() || ''
 
-  if (['ts', 'tsx', 'js', 'jsx', 'mts', 'mjs'].includes(ext)) {
+  if (['ts', 'tsx', 'js', 'jsx', 'mts', 'mjs', 'cts', 'cjs'].includes(ext)) {
     // JS/TS: check import statements, re-exports, and require() calls
     const regexes = [JS_IMPORT_RE, RE_EXPORT_RE, REQUIRE_RE]
     for (const baseRe of regexes) {
@@ -742,7 +743,7 @@ function importsTarget(filePath: string, content: string, targetPath: string, lo
       const re = new RegExp(baseRe.source, baseRe.flags)
       let match: RegExpExecArray | null
       while ((match = re.exec(content)) !== null) {
-        if (resolveImportToFilePath(match[1], filePath, lookup) === targetPath) {
+        if (resolveJsImport(match[1], filePath, lookup) === targetPath) {
           isImporter = true
           break
         }

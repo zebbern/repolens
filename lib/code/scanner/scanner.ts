@@ -33,6 +33,7 @@ import { getAST, analyzeAST, AST_LANGUAGES, clearASTCache } from './ast-analyzer
 import { isTaintEligible, trackTaint, taintFlowsToIssues } from './taint-tracker'
 import { scoreIssue, scoreProject, getRiskDistribution, buildCvssVector } from './risk-scorer'
 import { scanWithTreeSitter } from './tree-sitter-scanner'
+import { withoutKnownProblems } from './known-problems'
 
 const MAX_PER_RULE = 15
 
@@ -1378,7 +1379,10 @@ async function scanIssuesAsyncImpl(
       })
       await runAsyncEngine(accumulator, 'tree-sitter', failureMode, async () => {
         const treeSitterResult = await scanWithTreeSitter(batchFilesToScan)
-        addIssues(accumulator, treeSitterResult.issues.filter(issue => filesToScan.has(issue.file)))
+        addIssues(accumulator, withoutKnownProblems(
+          treeSitterResult.issues.filter(issue => filesToScan.has(issue.file)),
+          accumulator.issues,
+        ))
         // Tree-sitter rule ids are `ts-` prefixed, so these counts stay apart from regex rule counts
         for (const [ruleId, count] of treeSitterResult.ruleOverflow) {
           accumulator.ruleOverflow.set(ruleId, (accumulator.ruleOverflow.get(ruleId) || 0) + count)

@@ -185,6 +185,12 @@ async function runRuleOnFileAsync(
       if (hasType) continue
     }
 
+    // Special: exec(compile(...)) is one problem, reported for the outer call
+    if (rule.id === 'ts-eval-py' && reportNode.text === 'compile') {
+      const outerCall = reportNode.parent?.parent?.parent
+      if (outerCall?.type === 'call' && /^(?:eval|exec)$/.test(outerCall.childForFieldName('function')?.text ?? '')) continue
+    }
+
     // Special: empty catch (Java) — only fire when the block body is actually empty
     if (rule.id === 'ts-empty-catch-java') {
       const namedChildren = reportNode.namedChildren

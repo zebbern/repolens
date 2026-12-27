@@ -23,6 +23,8 @@ export interface TreeSitterRule {
   /** Regex to exclude files by path */
   excludeFiles?: RegExp
   confidence?: IssueConfidence
+  /** Pattern rule that finds the same problem, for rules without a CWE to tell that by */
+  sameAs?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -371,6 +373,7 @@ const QUALITY_RULES: TreeSitterRule[] = [
     languages: ['java'],
     captureName: 'body',
     confidence: 'medium',
+    sameAs: 'empty-catch',
   },
   {
     id: 'ts-empty-catch-go',
@@ -388,6 +391,7 @@ const QUALITY_RULES: TreeSitterRule[] = [
     languages: ['go'],
     captureName: '_blank',
     confidence: 'medium',
+    sameAs: 'go-error-discard',
   },
 
   // --- TODO/FIXME Comments ---
@@ -401,6 +405,7 @@ const QUALITY_RULES: TreeSitterRule[] = [
     languages: ['python', 'java', 'go', 'rust', 'ruby', 'c', 'cpp', 'csharp', 'kotlin', 'swift', 'php'],
     captureName: 'comment',
     confidence: 'high',
+    sameAs: 'todo-fixme',
   },
 
   // --- Bare Except (Python) ---
@@ -415,6 +420,7 @@ const QUALITY_RULES: TreeSitterRule[] = [
     languages: ['python'],
     captureName: 'clause',
     confidence: 'medium',
+    sameAs: 'python-bare-except',
   },
 
   // --- Unsafe Deserialization (Python) ---

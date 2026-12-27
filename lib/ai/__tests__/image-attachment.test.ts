@@ -68,6 +68,12 @@ describe('createImageAttachment', () => {
     expect(encoded.at(-1)).toMatchObject({ width: 1_024, height: 512 })
   })
 
+  it('keeps shrinking an image that is still too large at 768 px', async () => {
+    browser.encodedBytes = width => width > 600 ? TOO_LARGE : 1_000
+    await createImageAttachment(imageFile('image/png', TOO_LARGE))
+    expect(encoded.at(-1)).toMatchObject({ width: 512, height: 256 })
+  })
+
   it('converts a small image that providers do not accept', async () => {
     expect((await createImageAttachment(imageFile('image/svg+xml', 3))).mediaType).toBe('image/webp')
   })

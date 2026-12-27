@@ -14,7 +14,8 @@ const SUPPORTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image
 /**
  * Tried in order until the image is small enough. Quality goes before size: code in a 4K
  * screenshot is clearer at 2048 px and quality 0.3 than at 1568 px and 0.7, and at 1024 px
- * similar characters can no longer be told apart. The last two steps are for photos.
+ * similar characters can no longer be told apart. The last three steps are for photos. At 512 px
+ * even random noise fits; at 768 px it does not in Chrome, whose GPU scaling smooths less.
  */
 const SHRINK_STEPS = [
   { maxEdge: 2048, quality: 0.8 },
@@ -23,6 +24,7 @@ const SHRINK_STEPS = [
   { maxEdge: 1568, quality: 0.25 },
   { maxEdge: 1024, quality: 0.6 },
   { maxEdge: 768, quality: 0.5 },
+  { maxEdge: 512, quality: 0.5 },
 ] as const
 
 function readAsDataUrl(blob: Blob): Promise<string> {

@@ -55,16 +55,38 @@ export function normalizePath(p: string): string {
   return parts.join('/')
 }
 
+/** TypeScript can import a source file by the name of its compiled file: `./a.js` for `a.ts`. */
+const SOURCE_EXTENSIONS: Record<string, string[]> = {
+  '.js': ['.ts', '.tsx'],
+  '.jsx': ['.tsx'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+}
+
+/** The TypeScript files that a path to a compiled file can stand for. */
+function typeScriptSources(path: string): string[] {
+  const dot = path.lastIndexOf('.')
+  return (SOURCE_EXTENSIONS[path.slice(dot)] ?? []).map(ext => path.slice(0, dot) + ext)
+}
+
+/** Find the file for a path from the root of the repository, which can leave out the extension or `/index`. */
+function findModule(path: string, indexedPaths: Set<string>): string | null {
+  if (indexedPaths.has(path)) return path
+  const source = typeScriptSources(path).find(candidate => indexedPaths.has(candidate))
+  if (source) return source
+  for (const base of [path, path ? `${path}/index` : 'index']) {
+    for (const ext of CODE_EXTENSIONS) {
+      if (indexedPaths.has(base + ext)) return base + ext
+    }
+  }
+  return null
+}
+
 export function resolveRelativeImport(source: string, importerPath: string, indexedPaths: Set<string>): string | null {
   const dir = importerPath.includes('/') ? importerPath.slice(0, importerPath.lastIndexOf('/')) : ''
   const raw = normalizePath(dir ? `${dir}/${source}` : source)
-  if (indexedPaths.has(raw)) return raw
-  for (const ext of CODE_EXTENSIONS) {
-    if (indexedPaths.has(raw + ext)) return raw + ext
-  }
-  for (const ext of CODE_EXTENSIONS) {
-    if (indexedPaths.has(`${raw}/index${ext}`)) return `${raw}/index${ext}`
-  }
+  const found = findModule(raw, indexedPaths)
+  if (found) return found
   // Python: foo.bar -> foo/bar.py or foo/bar/__init__.py
   const asPy = raw.replace(/\./g, '/')
   if (asPy !== raw) {
@@ -74,19 +96,24 @@ export function resolveRelativeImport(source: string, importerPath: string, inde
   return null
 }
 
-export function resolveAliasImport(source: string, indexedPaths: Set<string>): string | null {
+/** The closest folder above a file that has a `package.json`, or the root of the repository. */
+function packageFolder(path: string, indexedPaths: Set<string>): string {
+  let folder = path
+  while (folder.includes('/')) {
+    folder = folder.slice(0, folder.lastIndexOf('/'))
+    if (indexedPaths.has(`${folder}/package.json`)) return folder
+  }
+  return ''
+}
+
+/** Resolve `@/lib/auth` in the package of the importing file, then from the root of the repository. */
+export function resolveAliasImport(source: string, indexedPaths: Set<string>, importerPath = ''): string | null {
   const match = source.match(/^[@~#]\/(.+)$/)
   if (!match) return null
-  const rest = match[1]
-  const bases = ['', 'src/', 'app/']
-  for (const base of bases) {
-    const raw = normalizePath(`${base}${rest}`)
-    if (indexedPaths.has(raw)) return raw
-    for (const ext of CODE_EXTENSIONS) {
-      if (indexedPaths.has(raw + ext)) return raw + ext
-    }
-    for (const ext of CODE_EXTENSIONS) {
-      if (indexedPaths.has(`${raw}/index${ext}`)) return `${raw}/index${ext}`
+  for (const root of new Set([packageFolder(importerPath, indexedPaths), ''])) {
+    for (const base of ['', 'src/', 'app/']) {
+      const found = findModule(normalizePath(`${root}/${base}${match[1]}`), indexedPaths)
+      if (found) return found
     }
   }
   return null

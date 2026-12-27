@@ -413,7 +413,7 @@ function RepositoryScopedDiagramViewer({
           topology={analysis ? {
             clusters: analysis.topology.clusters.length,
             maxDepth: analysis.topology.maxDepth,
-            orphans: analysis.topology.orphans.length,
+            orphans: summaryData?.orphanFiles.length ?? 0,
             connectors: analysis.topology.connectors.length,
           } : undefined}
         />

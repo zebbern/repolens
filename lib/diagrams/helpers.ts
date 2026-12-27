@@ -1,6 +1,7 @@
 // Diagram Helpers — shared utilities for diagram generators
 
 import type { FullAnalysis } from '@/lib/code/import-parser'
+import { gradedFileFilter, isLoadedByName } from '@/lib/code/scanner/graded-files'
 import type { DiagramStats, AvailableDiagram } from './types'
 
 export function sanitizeId(path: string): string {
@@ -59,6 +60,16 @@ export function computeCommonStats(analysis: FullAnalysis): Partial<DiagramStats
     mostDependent,
     avgDepsPerFile: fileCount > 0 ? Math.round((totalInternalEdges / fileCount) * 10) / 10 : 0,
   }
+}
+
+/** Languages whose imports are matched to files. Files in other languages would always look unused. */
+const MATCHED_LANGUAGES = new Set(['typescript', 'javascript', 'python'])
+
+/** Product files without a connection to another file, except those that are in use without an import. */
+export function unusedFiles({ files, topology }: FullAnalysis): string[] {
+  const isProductFile = gradedFileFilter(files.keys(), files.keys())
+  return topology.orphans.filter(path =>
+    MATCHED_LANGUAGES.has(files.get(path)?.language ?? '') && isProductFile(path) && !isLoadedByName(path))
 }
 
 export function getAvailableDiagrams(analysis: FullAnalysis): AvailableDiagram[] {

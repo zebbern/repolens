@@ -3,7 +3,7 @@
 import type { CodeIndex } from '@/lib/code/code-index'
 import type { FullAnalysis } from '@/lib/code/import-parser'
 import type { DiagramStats, SummaryDiagramResult, ProjectSummary } from '../types'
-import { computeCommonStats } from '../helpers'
+import { computeCommonStats, unusedFiles } from '../helpers'
 
 export function generateProjectSummary(analysis: FullAnalysis, codeIndex: CodeIndex): SummaryDiagramResult {
   const { graph, topology, files } = analysis
@@ -74,10 +74,12 @@ export function generateProjectSummary(analysis: FullAnalysis, codeIndex: CodeIn
     .sort((a, b) => b.usedByCount - a.usedByCount)
     .slice(0, 25)
 
+  const orphanFiles = unusedFiles(analysis)
+
   // Health issues
   const healthIssues: string[] = []
   if (graph.circular.length > 0) healthIssues.push(`${graph.circular.length} circular dependency pair${graph.circular.length > 1 ? 's' : ''} detected`)
-  if (topology.orphans.length > 5) healthIssues.push(`${topology.orphans.length} orphan files (never imported, never import) may be dead code`)
+  if (orphanFiles.length > 5) healthIssues.push(`${orphanFiles.length} orphan files (never imported, never import) may be dead code`)
   if (topology.maxDepth > 8) healthIssues.push(`Deepest dependency chain is ${topology.maxDepth} levels — consider flattening`)
   const highCoupling = topHubs.filter(h => h.importerCount > Math.max(10, files.size * 0.3))
   if (highCoupling.length > 0) healthIssues.push(`${highCoupling.length} file${highCoupling.length > 1 ? 's' : ''} imported by >30% of the project (high coupling risk)`)
@@ -88,7 +90,7 @@ export function generateProjectSummary(analysis: FullAnalysis, codeIndex: CodeIn
     topHubs,
     topConsumers,
     circularDeps: graph.circular,
-    orphanFiles: topology.orphans,
+    orphanFiles,
     entryPoints: topology.entryPoints,
     connectors: topology.connectors,
     clusterCount: topology.clusters.length,

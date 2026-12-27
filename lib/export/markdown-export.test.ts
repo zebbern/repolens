@@ -178,6 +178,10 @@ describe('exportToMarkdown', () => {
 
   it('includes dependency analysis section', () => {
     const analysis = createAnalysis()
+    analysis.topology.orphans.push('README.md')
+    for (const [path, language] of [['src/unused.ts', 'typescript'], ['README.md', 'unknown']]) {
+      analysis.files.set(path, { path, language, imports: [], exports: [], types: [], classes: [], jsxComponents: [] })
+    }
     const md = exportToMarkdown(createRepo(), createCodeIndex(), analysis, null, null)
     expect(md).toContain('## Dependency Analysis')
     expect(md).toContain('**Entry points**: 1')

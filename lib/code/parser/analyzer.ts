@@ -164,9 +164,12 @@ async function analyzeCodebaseInternal(
   const edges = new Map<string, Set<string>>()
   const reverseEdges = new Map<string, Set<string>>()
   const externalDeps = new Map<string, Set<string>>()
+  // Type-only imports connect files, but cannot form a cycle when the program runs.
+  const runtimeEdges = new Map<string, Set<string>>()
 
   for (const [path, analysis] of files) {
     if (!edges.has(path)) edges.set(path, new Set())
+    runtimeEdges.set(path, new Set())
     for (const imp of analysis.imports) {
       if (imp.isExternal) {
         const pkgName = imp.source.startsWith('@')
@@ -176,6 +179,7 @@ async function analyzeCodebaseInternal(
         externalDeps.get(pkgName)!.add(path)
       } else if (imp.resolvedPath) {
         edges.get(path)!.add(imp.resolvedPath)
+        if (!imp.isTypeOnly) runtimeEdges.get(path)!.add(imp.resolvedPath)
         if (!reverseEdges.has(imp.resolvedPath)) reverseEdges.set(imp.resolvedPath, new Set())
         reverseEdges.get(imp.resolvedPath)!.add(path)
       }
@@ -183,7 +187,7 @@ async function analyzeCodebaseInternal(
   }
 
   // Phase 3: Detect circular deps
-  const circular = detectCircularDeps(edges)
+  const circular = detectCircularDeps(runtimeEdges)
   const graph: DependencyGraph = { edges, reverseEdges, circular, externalDeps }
   await yieldToEventLoop()
   throwIfAborted(signal)

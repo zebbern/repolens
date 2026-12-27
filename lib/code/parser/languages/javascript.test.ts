@@ -81,6 +81,54 @@ describe('extractJsImports', () => {
     })
   })
 
+  describe('type-only imports', () => {
+    it.each([
+      `import type { A } from './utils'`,
+      `import type A from './utils'`,
+      `import type * as A from './utils'`,
+      `import { type A, type B as C } from './utils'`,
+      `import {\n  type A,\n  type B,\n} from './utils'`,
+      `export type { A } from './utils'`,
+      `export type * from './utils'`,
+      `export { type A } from './utils'`,
+      `// import { b } from './utils'\nimport type { A } from './utils'`,
+      `/**\n * import { b } from './utils'\n */\nimport type { A } from './utils'`,
+      `import type { A } from './utils'\nexport type { A } from './utils'`,
+    ])('marks %s', code => {
+      expect(extractJsImports(code, filePath, indexedPaths)).toMatchObject([{ resolvedPath: 'src/utils.ts', isTypeOnly: true }])
+    })
+
+    it.each([
+      `import { A } from './utils'`,
+      `import { type A, b } from './utils'`,
+      `import b, { type A } from './utils'`,
+      `import type from './utils'`,
+      `import types from './utils'`,
+      `import typeDefs from './utils'`,
+      `import { type } from './utils'`,
+      `import { type as b } from './utils'`,
+      `import {} from './utils'`,
+      `import './utils'`,
+      `export * from './utils'`,
+      `import type { A } from './utils'\nimport { b } from './utils'`,
+      `import type { A } from './utils'\nexport { b } from './utils'`,
+      `import type { A } from './utils'\nconst b = require('./utils')`,
+    ])('does not mark %s', code => {
+      const result = extractJsImports(code, filePath, indexedPaths)
+      expect(result).toHaveLength(1)
+      expect(result[0].isTypeOnly).toBeUndefined()
+    })
+  })
+
+  it.each([`/* eslint-disable */ import { a } from './utils'`, `/**\n * License\n */import { a } from './utils'`])(
+    'counts an import after a comment on the same line: %s', code => {
+      expect(extractJsImports(code, filePath, indexedPaths)).toMatchObject([{ source: './utils' }])
+    })
+
+  it('does not count an import that is commented out', () => {
+    expect(extractJsImports(`// import { a } from './utils'\n  // const b = require('./helpers')`, filePath, indexedPaths)).toEqual([])
+  })
+
   describe('CommonJS require', () => {
     it.each([
       {
@@ -110,6 +158,11 @@ describe('extractJsImports', () => {
         isExternal: false,
         isDefault: false,
       })
+    })
+
+    it('extracts a star re-export with a name', () => {
+      const result = extractJsImports(`export * as utils from './utils'`, filePath, indexedPaths)
+      expect(result).toMatchObject([{ source: './utils', resolvedPath: 'src/utils.ts' }])
     })
 
     it('extracts star re-export', () => {

@@ -42,6 +42,18 @@ describe('generateProjectSummary', () => {
     expect(result.data.orphanFiles).toContain('src/orphan.ts')
   })
 
+  it.each([
+    ['README.md', 'unknown'], ['src/Main.java', 'java'], ['app/User.php', 'php'], ['src/lib.rs', 'rust'],
+    ['src/a.test.ts', 'typescript'], ['eslint.config.js', 'javascript'], ['web/app/blog/page.tsx', 'typescript'],
+    ['types/globals.d.ts', 'typescript'], ['shop/__init__.py', 'python'], ['shop/migrations/0001_initial.py', 'python'], ['manage.py', 'python'],
+  ])('leaves out %s, which nothing has to import', (path, language) => {
+    const analysis = createRealisticAnalysis()
+    analysis.files.set(path, { path, language, imports: [], exports: [], types: [], classes: [], jsxComponents: [] })
+    analysis.topology.orphans.push(path)
+    const { orphanFiles } = generateProjectSummary(analysis, createMockCodeIndex()).data
+    expect(orphanFiles).toEqual(['src/orphan.ts'])
+  })
+
   it('lists top hubs sorted by importer count', () => {
     const analysis = createRealisticAnalysis()
     const codeIndex = createMockCodeIndex()
